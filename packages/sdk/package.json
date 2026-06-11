@@ -1,0 +1,13 @@
+{
+  "name": "@pharos-escrow/sdk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run test"
+  },
+  "dependencies": {
+    "@pharos-escrow/protocol": "*",
+    "viem": "^2.52.2"
+  }
+}
