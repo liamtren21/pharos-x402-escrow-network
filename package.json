@@ -11,15 +11,16 @@
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:contracts": "npm run test -w @pharos-escrow/contracts",
-    "test:phase1": "vitest run packages/protocol/test packages/sdk/test/direct-hire.integration.test.ts",
+    "test:phase1": "vitest run --config vitest.workspace.ts packages/protocol/test && vitest run packages/sdk/test/direct-hire.integration.test.ts",
     "demo:local:direct-hire": "tsx scripts/demo-direct-hire.ts"
   },
   "engines": {
-    "node": ">=20",
+    "node": "^22.13.0 || >=24.0.0",
     "npm": ">=10"
   },
+  "packageManager": "npm@11.11.0",
   "devDependencies": {
-    "@types/node": "^25.9.3",
+    "@types/node": "^22.0.0",
     "tsx": "^4.22.4",
     "typescript": "^6.0.3",
     "vitest": "^4.1.8"
