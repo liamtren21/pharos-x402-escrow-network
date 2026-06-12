@@ -5,10 +5,11 @@ import type { ServiceConfig } from "./config.js";
 import { ApiError } from "./validation.js";
 
 export interface ServiceJob {
+  client: Address;
   worker: Address;
   state: number;
   modulesFrozen: boolean;
-  verifier: Address;
+  modules: ServiceConfig["modules"];
   workDeadline: number;
 }
 
@@ -84,11 +85,16 @@ export function createServiceActions(config: ServiceConfig, backend: ServiceBack
     if (!job.modulesFrozen) {
       throw new ApiError(409, "MODULES_NOT_FROZEN", "Job modules must be frozen before service actions");
     }
+    if (getAddress(job.client) !== getAddress(config.allowedClient)) {
+      throw new ApiError(403, "CLIENT_MISMATCH", "Job client does not match the configured allowed client");
+    }
     if (getAddress(job.worker) !== getAddress(config.serviceWallet)) {
       throw new ApiError(403, "WORKER_MISMATCH", "Job worker does not match the configured service wallet");
     }
-    if (getAddress(job.verifier) !== getAddress(config.verifier)) {
-      throw new ApiError(403, "VERIFIER_MISMATCH", "Job verifier does not match the configured verifier");
+    for (const name of Object.keys(config.modules) as (keyof ServiceConfig["modules"])[]) {
+      if (getAddress(job.modules[name]) !== getAddress(config.modules[name])) {
+        throw new ApiError(403, "MODULE_SET_MISMATCH", "Job frozen modules do not match the deployment manifest");
+      }
     }
     if (job.state !== expectedState) {
       throw new ApiError(409, "INVALID_JOB_STATE", `Job must be ${stateNames[expectedState]} before ${action}`);
@@ -109,12 +115,19 @@ export function createServiceActions(config: ServiceConfig, backend: ServiceBack
         serviceWallet: config.serviceWallet,
         manager: config.manager,
         registry: config.registry,
-        verifier: config.verifier,
+        verifier: config.modules.verifier,
         balance: (await backend.getBalance()).toString(),
       };
     },
     async create(input: CreateJobInput) {
       await ready();
+      if (
+        typeof input.client !== "string" ||
+        !isAddress(input.client) ||
+        getAddress(input.client) !== getAddress(config.allowedClient)
+      ) {
+        throw new ApiError(403, "CLIENT_MISMATCH", "Create client does not match the configured allowed client");
+      }
       return { jobId: await backend.create(parseCreateInput(input)) };
     },
     async accept(jobId: Hash) {

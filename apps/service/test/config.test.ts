@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getAddress } from "viem";
 
 import { loadServiceConfig } from "../src/config.js";
 
@@ -37,6 +38,8 @@ const validEnv = {
   PHAROS_DEPLOYER_PRIVATE_KEY: key,
   PHAROS_DEPLOYMENT_FILE: "deployments/atlantic.json",
   PHAROS_EXPECTED_ARTIFACT_HASH: hash,
+  SERVICE_API_TOKEN: "public-demo-abuse-token",
+  SERVICE_ALLOWED_CLIENT: "0xdddddddddddddddddddddddddddddddddddddddd",
   SERVICE_PORT: "8787",
 };
 
@@ -50,6 +53,8 @@ describe("loadServiceConfig", () => {
     "PHAROS_DEPLOYER_PRIVATE_KEY",
     "PHAROS_DEPLOYMENT_FILE",
     "PHAROS_EXPECTED_ARTIFACT_HASH",
+    "SERVICE_API_TOKEN",
+    "SERVICE_ALLOWED_CLIENT",
   ] as const)(
     "rejects missing %s",
     (name) => {
@@ -93,6 +98,9 @@ describe("loadServiceConfig", () => {
     expect(config.serviceWallet).toBe(address);
     expect(config.expectedArtifactHash).toBe(hash);
     expect(config.allowedOrigin).toBe("http://localhost:5173");
+    expect(config.rateLimitMax).toBe(10);
+    expect(config.rateLimitWindowMs).toBe(60_000);
+    expect(config.allowedClient).toBe(getAddress("0xdddddddddddddddddddddddddddddddddddddddd"));
   });
 
   it("accepts one configured browser origin", () => {

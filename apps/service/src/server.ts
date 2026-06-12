@@ -5,9 +5,12 @@ import type { Hash } from "viem";
 import type { ServiceActions } from "./actions.js";
 import { ApiError, asApiError, supportedActions, validateActionRequest } from "./validation.js";
 
-type RequestHandler = (request: Request) => Promise<Response>;
+type RequestHandler = (request: Request, clientIp?: string) => Promise<Response>;
 interface ServerOptions {
   allowedOrigin?: string;
+  apiToken?: string;
+  rateLimitMax?: number;
+  rateLimitWindowMs?: number;
   maxBodyBytes?: number;
 }
 
@@ -39,11 +42,16 @@ export function createRequestHandler(
   actions: ServiceActions,
   options: ServerOptions = {},
 ): RequestHandler {
-  return async (request) => {
+  const rateLimit = new Map<string, { count: number; resetAt: number }>();
+  return async (request, clientIp = "unknown") => {
     try {
+      const origin = request.headers.get("origin");
+      if (origin && origin !== options.allowedOrigin) {
+        throw new ApiError(403, "CORS_ORIGIN_DENIED", "Browser origin is not allowed");
+      }
       const url = new URL(request.url);
       if (request.method === "OPTIONS") {
-        if (request.headers.get("origin") !== options.allowedOrigin) {
+        if (!origin || origin !== options.allowedOrigin) {
           throw new ApiError(403, "CORS_ORIGIN_DENIED", "Browser origin is not allowed");
         }
         const requestedMethod = request.headers.get("access-control-request-method");
@@ -54,7 +62,7 @@ export function createRequestHandler(
         if (
           !requestedMethod ||
           !["GET", "POST"].includes(requestedMethod.toUpperCase()) ||
-          requestedHeaders.some((header) => header !== "content-type")
+          requestedHeaders.some((header) => !["content-type", "authorization"].includes(header))
         ) {
           throw new ApiError(403, "CORS_PREFLIGHT_DENIED", "Browser preflight requested unsupported access");
         }
@@ -63,7 +71,7 @@ export function createRequestHandler(
           headers: {
             "access-control-allow-origin": options.allowedOrigin,
             "access-control-allow-methods": "GET, POST, OPTIONS",
-            "access-control-allow-headers": "Content-Type",
+            "access-control-allow-headers": "Content-Type, Authorization",
             vary: "Origin",
           },
         });
@@ -72,6 +80,26 @@ export function createRequestHandler(
         return corsResponse(json(await actions.health()), request, options.allowedOrigin);
       }
       if (request.method !== "POST") throw new ApiError(404, "NOT_FOUND", "Endpoint not found");
+
+      if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
+        throw new ApiError(415, "UNSUPPORTED_MEDIA_TYPE", "POST requests require application/json");
+      }
+      if (!options.apiToken || request.headers.get("authorization") !== `Bearer ${options.apiToken}`) {
+        throw new ApiError(401, "UNAUTHORIZED", "Valid bearer token required");
+      }
+      const now = Date.now();
+      const key = `${clientIp}:${options.apiToken}`;
+      const current = rateLimit.get(key);
+      const max = options.rateLimitMax ?? 10;
+      const windowMs = options.rateLimitWindowMs ?? 60_000;
+      const entry = !current || current.resetAt <= now
+        ? { count: 0, resetAt: now + windowMs }
+        : current;
+      if (entry.count >= max) {
+        throw new ApiError(429, "RATE_LIMITED", "Too many service write requests");
+      }
+      entry.count += 1;
+      rateLimit.set(key, entry);
 
       const body = await requestBody(request);
       if (url.pathname === "/jobs/create") {
@@ -154,7 +182,10 @@ export function createHttpServer(actions: ServiceActions, options: ServerOptions
   const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   return createServer(async (request, response) => {
     try {
-      await sendWebResponse(await handler(await toWebRequest(request, maxBodyBytes)), response);
+      await sendWebResponse(
+        await handler(await toWebRequest(request, maxBodyBytes), request.socket.remoteAddress),
+        response,
+      );
     } catch (error) {
       const safe = asApiError(error);
       const allowedOrigin = options.allowedOrigin;

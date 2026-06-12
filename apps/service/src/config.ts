@@ -16,9 +16,13 @@ export interface ServiceConfig {
   serviceWallet: Address;
   manager: Address;
   registry: Address;
-  verifier: Address;
+  modules: DeploymentManifest["modules"];
   expectedArtifactHash: Hash;
   allowedOrigin: string;
+  allowedClient: Address;
+  apiToken: string;
+  rateLimitMax: number;
+  rateLimitWindowMs: number;
 }
 
 type Env = Partial<Record<
@@ -28,6 +32,10 @@ type Env = Partial<Record<
   | "PHAROS_DEPLOYMENT_FILE"
   | "PHAROS_EXPECTED_ARTIFACT_HASH"
   | "SERVICE_ALLOWED_ORIGIN"
+  | "SERVICE_ALLOWED_CLIENT"
+  | "SERVICE_API_TOKEN"
+  | "SERVICE_RATE_LIMIT_MAX"
+  | "SERVICE_RATE_LIMIT_WINDOW_MS"
   | "SERVICE_PORT",
   string
 >>;
@@ -89,6 +97,25 @@ export function loadServiceConfig(
   if (!["http:", "https:"].includes(allowedOrigin.protocol)) {
     throw new Error("SERVICE_ALLOWED_ORIGIN must be one HTTP(S) origin without a path");
   }
+  const allowedClientValue = required(env, "SERVICE_ALLOWED_CLIENT");
+  let allowedClient: Address;
+  try {
+    allowedClient = getAddress(allowedClientValue);
+  } catch {
+    throw new Error("SERVICE_ALLOWED_CLIENT must be an EVM address");
+  }
+  const apiToken = required(env, "SERVICE_API_TOKEN");
+  if (apiToken.length < 16) {
+    throw new Error("SERVICE_API_TOKEN must contain at least 16 characters");
+  }
+  const rateLimitMax = Number(env.SERVICE_RATE_LIMIT_MAX ?? 10);
+  const rateLimitWindowMs = Number(env.SERVICE_RATE_LIMIT_WINDOW_MS ?? 60_000);
+  if (!Number.isInteger(rateLimitMax) || rateLimitMax < 1) {
+    throw new Error("SERVICE_RATE_LIMIT_MAX must be a positive integer");
+  }
+  if (!Number.isInteger(rateLimitWindowMs) || rateLimitWindowMs < 1_000) {
+    throw new Error("SERVICE_RATE_LIMIT_WINDOW_MS must be an integer of at least 1000");
+  }
 
   return {
     chainId: ATLANTIC_CHAIN_ID,
@@ -97,8 +124,12 @@ export function loadServiceConfig(
     serviceWallet,
     manager: manifest.core.manager,
     registry: manifest.core.registry,
-    verifier: manifest.modules.verifier,
+    modules: manifest.modules,
     expectedArtifactHash,
     allowedOrigin: allowedOrigin.origin,
+    allowedClient,
+    apiToken,
+    rateLimitMax,
+    rateLimitWindowMs,
   };
 }

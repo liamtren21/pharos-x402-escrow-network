@@ -20,6 +20,9 @@ const backend = createViemBackend(config, privateKey);
 await backend.assertReady?.();
 createHttpServer(createServiceActions(config, backend), {
   allowedOrigin: config.allowedOrigin,
+  apiToken: config.apiToken,
+  rateLimitMax: config.rateLimitMax,
+  rateLimitWindowMs: config.rateLimitWindowMs,
 }).listen(config.port, () => {
   console.log(`Pharos Atlantic service listening on port ${config.port}`);
 });

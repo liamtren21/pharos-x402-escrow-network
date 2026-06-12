@@ -1,10 +1,21 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createHttpServer, createRequestHandler } from "../src/server.js";
 
 const secret = `0x${"11".repeat(32)}`;
 const jobId = `0x${"12".repeat(32)}`;
 const manager = "0x2222222222222222222222222222222222222222";
+const apiToken = "public-demo-abuse-token";
+const options = {
+  allowedOrigin: "http://localhost:5173",
+  apiToken,
+  rateLimitMax: 10,
+  rateLimitWindowMs: 60_000,
+};
+const postHeaders = {
+  "content-type": "application/json",
+  authorization: `Bearer ${apiToken}`,
+};
 
 const actions = {
   configuredManager: manager,
@@ -25,9 +36,11 @@ const actions = {
 };
 
 describe("request handler", () => {
+  beforeEach(() => vi.clearAllMocks());
+
   it("health exposes safe addresses and balance without secrets", async () => {
     process.env.TEST_ONLY_SECRET = secret;
-    const response = await createRequestHandler(actions)(
+    const response = await createRequestHandler(actions, options)(
       new Request("http://service/health"),
     );
     const body = await response.text();
@@ -40,10 +53,10 @@ describe("request handler", () => {
   });
 
   it("returns structured safe validation errors", async () => {
-    const response = await createRequestHandler(actions)(
+    const response = await createRequestHandler(actions, options)(
       new Request(`http://service/jobs/${jobId}/accept`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: postHeaders,
         body: JSON.stringify({ chainId: 1, manager, action: "accept", secret }),
       }),
     );
@@ -57,10 +70,10 @@ describe("request handler", () => {
   });
 
   it("rejects a manager other than the configured JobManager", async () => {
-    const response = await createRequestHandler(actions)(
+    const response = await createRequestHandler(actions, options)(
       new Request(`http://service/jobs/${jobId}/accept`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: postHeaders,
         body: JSON.stringify({
           chainId: 688689,
           manager: "0x3333333333333333333333333333333333333333",
@@ -76,10 +89,10 @@ describe("request handler", () => {
     ["/jobs/not-a-job-id/accept", "accept", "INVALID_JOB_ID"],
     [`/jobs/${jobId}/delete`, "delete", "UNSUPPORTED_ACTION"],
   ])("returns a specific validation error for %s", async (path, action, code) => {
-    const response = await createRequestHandler(actions)(
+    const response = await createRequestHandler(actions, options)(
       new Request(`http://service${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: postHeaders,
         body: JSON.stringify({ chainId: 688689, manager, action }),
       }),
     );
@@ -88,15 +101,13 @@ describe("request handler", () => {
   });
 
   it("handles allowed browser preflight with narrowly scoped CORS headers", async () => {
-    const response = await createRequestHandler(actions, {
-      allowedOrigin: "http://localhost:5173",
-    })(
+    const response = await createRequestHandler(actions, options)(
       new Request("http://service/jobs/create", {
         method: "OPTIONS",
         headers: {
           origin: "http://localhost:5173",
           "access-control-request-method": "POST",
-          "access-control-request-headers": "content-type",
+          "access-control-request-headers": "content-type, authorization",
         },
       }),
     );
@@ -104,14 +115,12 @@ describe("request handler", () => {
     expect(response.status).toBe(204);
     expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
     expect(response.headers.get("access-control-allow-methods")).toBe("GET, POST, OPTIONS");
-    expect(response.headers.get("access-control-allow-headers")).toBe("Content-Type");
+    expect(response.headers.get("access-control-allow-headers")).toBe("Content-Type, Authorization");
     expect(response.headers.get("access-control-allow-credentials")).toBeNull();
   });
 
   it("rejects browser preflight from any other origin", async () => {
-    const response = await createRequestHandler(actions, {
-      allowedOrigin: "http://localhost:5173",
-    })(
+    const response = await createRequestHandler(actions, options)(
       new Request("http://service/jobs/create", {
         method: "OPTIONS",
         headers: { origin: "https://evil.example" },
@@ -125,11 +134,9 @@ describe("request handler", () => {
 
   it.each([
     ["DELETE", "content-type"],
-    ["POST", "authorization"],
+    ["POST", "x-custom-header"],
   ])("rejects preflight requesting %s with %s", async (method, headers) => {
-    const response = await createRequestHandler(actions, {
-      allowedOrigin: "http://localhost:5173",
-    })(
+    const response = await createRequestHandler(actions, options)(
       new Request("http://service/jobs/create", {
         method: "OPTIONS",
         headers: {
@@ -145,9 +152,7 @@ describe("request handler", () => {
   });
 
   it("adds CORS headers to allowed-origin API responses", async () => {
-    const response = await createRequestHandler(actions, {
-      allowedOrigin: "http://localhost:5173",
-    })(
+    const response = await createRequestHandler(actions, options)(
       new Request("http://service/health", {
         headers: { origin: "http://localhost:5173" },
       }),
@@ -156,13 +161,63 @@ describe("request handler", () => {
     expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
     expect(response.headers.get("vary")).toContain("Origin");
   });
+
+  it.each([
+    [
+      "disallowed origin",
+      { ...postHeaders, origin: "https://evil.example" },
+      "CORS_ORIGIN_DENIED",
+      403,
+    ],
+    [
+      "non-JSON content type",
+      { ...postHeaders, "content-type": "text/plain" },
+      "UNSUPPORTED_MEDIA_TYPE",
+      415,
+    ],
+    [
+      "missing bearer token",
+      { "content-type": "application/json" },
+      "UNAUTHORIZED",
+      401,
+    ],
+  ])("rejects %s before action execution", async (_label, headers, code, status) => {
+    const response = await createRequestHandler(actions, options)(
+      new Request(`http://service/jobs/${jobId}/accept`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ chainId: 688689, manager, action: "accept" }),
+      }),
+      "127.0.0.1",
+    );
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ code });
+    expect(actions.accept).not.toHaveBeenCalled();
+  });
+
+  it("rate limits authenticated POST requests per IP and token before action execution", async () => {
+    const handler = createRequestHandler(actions, {
+      ...options,
+      rateLimitMax: 1,
+    });
+    const request = () => new Request(`http://service/jobs/${jobId}/accept`, {
+      method: "POST",
+      headers: postHeaders,
+      body: JSON.stringify({ chainId: 688689, manager, action: "accept" }),
+    });
+
+    expect((await handler(request(), "127.0.0.1")).status).toBe(200);
+    const limited = await handler(request(), "127.0.0.1");
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toMatchObject({ code: "RATE_LIMITED" });
+    expect(actions.accept).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("Node HTTP boundary", () => {
   it("rejects JSON request bodies larger than 64 KiB with a structured 413", async () => {
-    const server = createHttpServer(actions, {
-      allowedOrigin: "http://localhost:5173",
-    });
+    const server = createHttpServer(actions, options);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (address === null || typeof address === "string") throw new Error("Expected TCP address");
@@ -172,6 +227,7 @@ describe("Node HTTP boundary", () => {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          authorization: `Bearer ${apiToken}`,
           origin: "http://localhost:5173",
         },
         body: JSON.stringify({ padding: "x".repeat(65_536) }),

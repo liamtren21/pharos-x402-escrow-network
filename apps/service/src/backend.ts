@@ -65,6 +65,15 @@ const registryAbi = [
 
 const verifierAbi = [{ type: "function", name: "expectedArtifactHash", stateMutability: "view", inputs: [], outputs: [{ type: "bytes32" }] }] as const;
 
+export function createTransactionQueue() {
+  let tail = Promise.resolve();
+  return function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = tail.then(operation, operation);
+    tail = result.then(() => undefined, () => undefined);
+    return result;
+  };
+}
+
 export function createViemBackend(config: ServiceConfig, privateKey: Hash): ServiceBackend {
   const account = privateKeyToAccount(privateKey);
   const chain = {
@@ -76,31 +85,33 @@ export function createViemBackend(config: ServiceConfig, privateKey: Hash): Serv
   const publicClient = createPublicClient({ chain, transport: http(config.rpcUrl) });
   const walletClient = createWalletClient({ account, chain, transport: http(config.rpcUrl) });
 
-  const write = async (functionName: "acceptAssignment" | "startWork" | "submitResult" | "verifyResult", args: readonly unknown[]) => {
+  const enqueue = createTransactionQueue();
+  const write = (functionName: "acceptAssignment" | "startWork" | "submitResult" | "verifyResult", args: readonly unknown[]) => enqueue(async () => {
     const hash = await walletClient.writeContract({ address: config.manager, abi: managerAbi, functionName, args } as never);
     await publicClient.waitForTransactionReceipt({ hash });
     return hash;
-  };
+  });
 
   return {
     async assertReady() {
       if (await publicClient.getChainId() !== config.chainId) throw new Error("RPC chain does not match configured Atlantic chain");
-      const expected = await publicClient.readContract({ address: config.verifier, abi: verifierAbi, functionName: "expectedArtifactHash" });
+      const expected = await publicClient.readContract({ address: config.modules.verifier, abi: verifierAbi, functionName: "expectedArtifactHash" });
       if (expected !== config.expectedArtifactHash) throw new Error("Configured artifact hash does not match deployed verifier");
     },
     getBalance: () => publicClient.getBalance({ address: config.serviceWallet }),
     async getJob(jobId): Promise<ServiceJob> {
       const job = await publicClient.readContract({ address: config.registry, abi: registryAbi, functionName: "getJob", args: [jobId] });
       return {
+        client: job.client,
         worker: job.worker,
         state: job.state,
         modulesFrozen: job.modulesFrozen,
-        verifier: job.modules.verifier,
+        modules: job.modules,
         workDeadline: Number(job.terms.workDeadline),
       };
     },
     getAssignmentAccepted: (jobId) => publicClient.readContract({ address: config.manager, abi: managerAbi, functionName: "assignmentAccepted", args: [jobId] }),
-    async create(input: CanonicalCreateJobInput) {
+    create: (input: CanonicalCreateJobInput) => enqueue(async () => {
       const canonicalTerms = { ...input.terms, workDeadline: BigInt(input.terms.workDeadline), challengeDeadlineSeconds: BigInt(input.terms.challengeDeadlineSeconds) };
       const hash = await walletClient.writeContract({ address: config.manager, abi: managerAbi, functionName: "createJob", args: [canonicalTerms, input.client, input.nonce, BigInt(input.deadline), input.signature] });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
@@ -108,7 +119,7 @@ export function createViemBackend(config: ServiceConfig, privateKey: Hash): Serv
         .filter((log) => getAddress(log.address) === getAddress(config.registry));
       if (!event) throw new Error("Configured registry did not emit JobCreated");
       return event.args.jobId;
-    },
+    }),
     accept: (jobId) => write("acceptAssignment", [jobId]),
     start: (jobId) => write("startWork", [jobId]),
     submit: (jobId, artifactHash) => write("submitResult", [jobId, artifactHash, "0x" as Hex]),
