@@ -22,4 +22,5 @@ library ProtocolErrors {
     error InvalidRecipient(address recipient);
     error InvalidAllocation(bytes32 jobId);
     error InvalidBalanceDelta(uint256 expected, uint256 actual);
+    error InsufficientTokenBalance(address token, uint256 balance, uint256 liability);
 }

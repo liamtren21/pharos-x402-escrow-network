@@ -19,6 +19,7 @@ contract EscrowVault is ReentrancyGuard {
     mapping(bytes32 jobId => bool locked) private clientLocks;
     mapping(bytes32 jobId => bool locked) private workerLocks;
     mapping(bytes32 jobId => bool finalized) private finalizedJobs;
+    mapping(address token => uint256 liability) public outstandingLiability;
 
     event ClientFundsLocked(
         bytes32 indexed jobId,
@@ -87,7 +88,9 @@ contract EscrowVault is ReentrancyGuard {
         }
 
         uint256 total = payment + bond;
-        _pullExact(IERC20(token), client, total);
+        IERC20 escrowToken = IERC20(token);
+        _ensureSolvent(escrowToken);
+        _pullExact(escrowToken, client, total);
 
         lockedBalances[jobId] = JobTypes.LockedBalance({
             token: token,
@@ -97,6 +100,8 @@ contract EscrowVault is ReentrancyGuard {
         });
         clients[jobId] = client;
         clientLocks[jobId] = true;
+        outstandingLiability[token] += total;
+        _ensureSolvent(escrowToken);
 
         emit ClientFundsLocked(jobId, client, token, payment, bond);
     }
@@ -125,12 +130,16 @@ contract EscrowVault is ReentrancyGuard {
             revert ProtocolErrors.TokenMismatch(locked.token, token);
         }
 
+        IERC20 escrowToken = IERC20(token);
+        _ensureSolvent(escrowToken);
         if (bond != 0) {
-            _pullExact(IERC20(token), worker, bond);
+            _pullExact(escrowToken, worker, bond);
         }
         locked.workerBond = bond;
         workers[jobId] = worker;
         workerLocks[jobId] = true;
+        outstandingLiability[token] += bond;
+        _ensureSolvent(escrowToken);
 
         emit WorkerBondLocked(jobId, worker, token, bond);
     }
@@ -150,14 +159,17 @@ contract EscrowVault is ReentrancyGuard {
         _validateRecipient(settlement.workerBondRecipient, settlement.workerBondRefund);
         _validateRecipient(settlement.treasury, settlement.treasuryFee);
 
+        IERC20 token = IERC20(locked.token);
+        _ensureSolvent(token);
+        outstandingLiability[locked.token] -= _totalLocked(locked);
         finalizedJobs[jobId] = true;
         delete lockedBalances[jobId];
 
-        IERC20 token = IERC20(locked.token);
         _pushExact(token, settlement.workerRecipient, settlement.workerPayment);
         _pushExact(token, settlement.clientRecipient, settlement.clientRefund);
         _pushExact(token, settlement.workerBondRecipient, settlement.workerBondRefund);
         _pushExact(token, settlement.treasury, settlement.treasuryFee);
+        _ensureSolvent(token);
 
         emit JobSettled(
             jobId,
@@ -182,12 +194,15 @@ contract EscrowVault is ReentrancyGuard {
 
         address worker = workers[jobId];
         uint256 clientAmount = locked.paymentAmount + locked.clientBond;
+        IERC20 token = IERC20(locked.token);
+        _ensureSolvent(token);
+        outstandingLiability[locked.token] -= clientAmount + locked.workerBond;
         finalizedJobs[jobId] = true;
         delete lockedBalances[jobId];
 
-        IERC20 token = IERC20(locked.token);
         _pushExact(token, client, clientAmount);
         _pushExact(token, worker, locked.workerBond);
+        _ensureSolvent(token);
 
         emit JobRefunded(jobId, client, locked.token, worker, clientAmount, locked.workerBond);
     }
@@ -245,6 +260,18 @@ contract EscrowVault is ReentrancyGuard {
     function _validateRecipient(address recipient, uint256 amount) private pure {
         if (amount != 0 && recipient == address(0)) {
             revert ProtocolErrors.ZeroAddress();
+        }
+    }
+
+    function _totalLocked(JobTypes.LockedBalance memory locked) private pure returns (uint256) {
+        return locked.paymentAmount + locked.clientBond + locked.workerBond;
+    }
+
+    function _ensureSolvent(IERC20 token) private view {
+        uint256 balance = token.balanceOf(address(this));
+        uint256 liability = outstandingLiability[address(token)];
+        if (balance < liability) {
+            revert ProtocolErrors.InsufficientTokenBalance(address(token), balance, liability);
         }
     }
 
