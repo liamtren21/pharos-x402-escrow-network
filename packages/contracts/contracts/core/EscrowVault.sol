@@ -249,12 +249,20 @@ contract EscrowVault is ReentrancyGuard {
     }
 
     function _pullExact(IERC20 token, address from, uint256 amount) private {
-        uint256 beforeBalance = token.balanceOf(address(this));
+        uint256 vaultBalanceBefore = token.balanceOf(address(this));
+        uint256 senderBalanceBefore = token.balanceOf(from);
         token.safeTransferFrom(from, address(this), amount);
-        uint256 afterBalance = token.balanceOf(address(this));
-        uint256 received = afterBalance >= beforeBalance ? afterBalance - beforeBalance : 0;
+        uint256 vaultBalanceAfter = token.balanceOf(address(this));
+        uint256 senderBalanceAfter = token.balanceOf(from);
+        uint256 received =
+            vaultBalanceAfter >= vaultBalanceBefore ? vaultBalanceAfter - vaultBalanceBefore : 0;
         if (received != amount) {
             revert ProtocolErrors.InvalidBalanceDelta(amount, received);
+        }
+        uint256 sent =
+            senderBalanceBefore >= senderBalanceAfter ? senderBalanceBefore - senderBalanceAfter : 0;
+        if (sent != amount) {
+            revert ProtocolErrors.InvalidBalanceDelta(amount, sent);
         }
     }
 
@@ -262,12 +270,24 @@ contract EscrowVault is ReentrancyGuard {
         if (amount == 0) {
             return;
         }
-        uint256 beforeBalance = token.balanceOf(address(this));
+        if (recipient == address(this)) {
+            revert ProtocolErrors.InvalidRecipient(recipient);
+        }
+        uint256 vaultBalanceBefore = token.balanceOf(address(this));
+        uint256 recipientBalanceBefore = token.balanceOf(recipient);
         token.safeTransfer(recipient, amount);
-        uint256 afterBalance = token.balanceOf(address(this));
-        uint256 sent = beforeBalance >= afterBalance ? beforeBalance - afterBalance : 0;
+        uint256 vaultBalanceAfter = token.balanceOf(address(this));
+        uint256 recipientBalanceAfter = token.balanceOf(recipient);
+        uint256 sent =
+            vaultBalanceBefore >= vaultBalanceAfter ? vaultBalanceBefore - vaultBalanceAfter : 0;
         if (sent != amount) {
             revert ProtocolErrors.InvalidBalanceDelta(amount, sent);
+        }
+        uint256 received = recipientBalanceAfter >= recipientBalanceBefore
+            ? recipientBalanceAfter - recipientBalanceBefore
+            : 0;
+        if (received != amount) {
+            revert ProtocolErrors.InvalidBalanceDelta(amount, received);
         }
     }
 }

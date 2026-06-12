@@ -9,6 +9,37 @@ import {ProtocolErrors} from "../contracts/libraries/ProtocolErrors.sol";
 import {MockERC20} from "../contracts/mocks/MockERC20.sol";
 
 contract EscrowVaultTest is Test {
+    event ClientFundsLocked(
+        bytes32 indexed jobId,
+        address indexed client,
+        address indexed token,
+        uint256 payment,
+        uint256 bond
+    );
+    event WorkerBondLocked(
+        bytes32 indexed jobId, address indexed worker, address indexed token, uint256 bond
+    );
+    event JobSettled(
+        bytes32 indexed jobId,
+        address indexed token,
+        address indexed workerRecipient,
+        address clientRecipient,
+        address workerBondRecipient,
+        address treasury,
+        uint256 workerPayment,
+        uint256 clientRefund,
+        uint256 workerBondRefund,
+        uint256 treasuryFee
+    );
+    event JobRefunded(
+        bytes32 indexed jobId,
+        address indexed client,
+        address indexed token,
+        address worker,
+        uint256 clientAmount,
+        uint256 workerAmount
+    );
+
     bytes32 internal constant JOB_ID = keccak256("job");
     address internal constant MANAGER = address(0x1000);
     address internal constant CLIENT = address(0x2000);
@@ -35,6 +66,8 @@ contract EscrowVaultTest is Test {
     }
 
     function test_LocksPaymentAndClientBondUsingBalanceDelta() public {
+        vm.expectEmit(true, true, true, true);
+        emit ClientFundsLocked(JOB_ID, CLIENT, address(token), PAYMENT, CLIENT_BOND);
         _lockClient(JOB_ID, CLIENT, address(token), PAYMENT, CLIENT_BOND);
 
         JobTypes.LockedBalance memory locked = vault.balanceOfJob(JOB_ID);
@@ -48,6 +81,8 @@ contract EscrowVaultTest is Test {
 
     function test_LocksWorkerBondBeforeWorkStarts() public {
         _lockClient(JOB_ID, CLIENT, address(token), PAYMENT, CLIENT_BOND);
+        vm.expectEmit(true, true, true, true);
+        emit WorkerBondLocked(JOB_ID, WORKER, address(token), WORKER_BOND);
         _lockWorker(JOB_ID, WORKER, address(token), WORKER_BOND);
 
         JobTypes.LockedBalance memory locked = vault.balanceOfJob(JOB_ID);
@@ -65,6 +100,18 @@ contract EscrowVaultTest is Test {
         vault.refund(JOB_ID, CLIENT);
     }
 
+    function test_OnlyManagerCanLockClientFunds() public {
+        vm.expectRevert(abi.encodeWithSelector(ProtocolErrors.Unauthorized.selector, address(this)));
+        vault.lockClientFunds(JOB_ID, CLIENT, address(token), PAYMENT, CLIENT_BOND);
+    }
+
+    function test_OnlyManagerCanLockWorkerBond() public {
+        _lockClient(JOB_ID, CLIENT, address(token), PAYMENT, CLIENT_BOND);
+
+        vm.expectRevert(abi.encodeWithSelector(ProtocolErrors.Unauthorized.selector, address(this)));
+        vault.lockWorkerBond(JOB_ID, WORKER, address(token), WORKER_BOND);
+    }
+
     function test_CannotReleaseMoreThanLocked() public {
         _lockBoth();
         JobTypes.Settlement memory settlement = _settlement();
@@ -79,6 +126,19 @@ contract EscrowVaultTest is Test {
         _lockBoth();
         JobTypes.Settlement memory settlement = _settlement();
 
+        vm.expectEmit(true, true, true, true);
+        emit JobSettled(
+            JOB_ID,
+            address(token),
+            WORKER,
+            CLIENT,
+            WORKER,
+            TREASURY,
+            settlement.workerPayment,
+            settlement.clientRefund,
+            settlement.workerBondRefund,
+            settlement.treasuryFee
+        );
         vm.prank(MANAGER);
         vault.settle(JOB_ID, settlement);
 
@@ -104,6 +164,10 @@ contract EscrowVaultTest is Test {
     function test_RefundsAfterWorkerLock() public {
         _lockBoth();
 
+        vm.expectEmit(true, true, true, true);
+        emit JobRefunded(
+            JOB_ID, CLIENT, address(token), WORKER, PAYMENT + CLIENT_BOND, WORKER_BOND
+        );
         vm.prank(MANAGER);
         vault.refund(JOB_ID, CLIENT);
 
@@ -205,6 +269,18 @@ contract EscrowVaultTest is Test {
         settlement = _settlement();
         settlement.clientRefund -= 1;
         vm.expectRevert(abi.encodeWithSelector(ProtocolErrors.InvalidAllocation.selector, JOB_ID));
+        vm.prank(MANAGER);
+        vault.settle(JOB_ID, settlement);
+    }
+
+    function test_RejectsVaultAsNonzeroSettlementRecipient() public {
+        _lockBoth();
+        JobTypes.Settlement memory settlement = _settlement();
+        settlement.workerRecipient = address(vault);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolErrors.InvalidRecipient.selector, address(vault))
+        );
         vm.prank(MANAGER);
         vault.settle(JOB_ID, settlement);
     }

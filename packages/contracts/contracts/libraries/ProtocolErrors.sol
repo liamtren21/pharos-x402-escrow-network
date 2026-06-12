@@ -19,6 +19,7 @@ library ProtocolErrors {
     error JobAlreadyFinalized(bytes32 jobId);
     error TokenMismatch(address expected, address actual);
     error WrongClient(address expected, address actual);
+    error InvalidRecipient(address recipient);
     error InvalidAllocation(bytes32 jobId);
     error InvalidBalanceDelta(uint256 expected, uint256 actual);
 }
