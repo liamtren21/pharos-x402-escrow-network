@@ -48,11 +48,14 @@ library JobTypes {
     }
 
     struct Settlement {
-        address recipient;
-        uint256 paymentAmount;
-        uint256 clientBondRefund;
+        address workerRecipient;
+        uint256 workerPayment;
+        address clientRecipient;
+        uint256 clientRefund;
+        address workerBondRecipient;
         uint256 workerBondRefund;
-        uint256 protocolFee;
+        address treasury;
+        uint256 treasuryFee;
     }
 
     struct LockedBalance {

@@ -12,4 +12,13 @@ library ProtocolErrors {
     error InvalidState(JobTypes.JobState state);
     error ModulesFrozen(bytes32 jobId);
     error InvalidModuleSet();
+    error InvalidToken(address token);
+    error ClientFundsAlreadyLocked(bytes32 jobId);
+    error WorkerAlreadyLocked(bytes32 jobId);
+    error WorkerNotLocked(bytes32 jobId);
+    error JobAlreadyFinalized(bytes32 jobId);
+    error TokenMismatch(address expected, address actual);
+    error WrongClient(address expected, address actual);
+    error InvalidAllocation(bytes32 jobId);
+    error InvalidBalanceDelta(uint256 expected, uint256 actual);
 }
