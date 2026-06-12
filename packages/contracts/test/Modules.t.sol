@@ -6,6 +6,7 @@ import {Test} from "forge-std/Test.sol";
 import {JobTypes} from "../contracts/libraries/JobTypes.sol";
 import {ProtocolErrors} from "../contracts/libraries/ProtocolErrors.sol";
 import {DirectHireAssignment} from "../contracts/modules/DirectHireAssignment.sol";
+import {DesignatedDispute} from "../contracts/modules/DesignatedDispute.sol";
 import {FixedPayment} from "../contracts/modules/FixedPayment.sol";
 import {FlatBond} from "../contracts/modules/FlatBond.sol";
 import {FlatFee} from "../contracts/modules/FlatFee.sol";
@@ -96,16 +97,19 @@ contract ModulesTest is Test {
         StaticContentVerifier verifier = new StaticContentVerifier(ARTIFACT_HASH);
         FlatBond bond = new FlatBond(500, 250);
         FlatFee fee = new FlatFee();
+        DesignatedDispute dispute = new DesignatedDispute();
 
         assertEq(assignment.moduleVersion(), 1);
         assertEq(payment.moduleVersion(), 1);
         assertEq(verifier.moduleVersion(), 1);
         assertEq(bond.moduleVersion(), 1);
         assertEq(fee.moduleVersion(), 1);
+        assertEq(dispute.moduleVersion(), 1);
         assertTrue(assignment.moduleType() != payment.moduleType());
         assertTrue(payment.moduleType() != verifier.moduleType());
         assertTrue(verifier.moduleType() != bond.moduleType());
         assertTrue(bond.moduleType() != fee.moduleType());
+        assertTrue(fee.moduleType() != dispute.moduleType());
     }
 
     function _job() internal pure returns (JobTypes.Job memory job) {
