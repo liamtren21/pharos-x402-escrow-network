@@ -1,5 +1,6 @@
 import { encodeAbiParameters, keccak256 } from "viem";
 
+import { artifactRefSchema, jobTermsSchema } from "./schemas.js";
 import type { ArtifactRef, JobTerms } from "./types.js";
 
 const artifactRefParameters = [
@@ -39,16 +40,18 @@ const jobTermsParameters = [
 ] as const;
 
 export function hashArtifactRef(artifact: ArtifactRef): `0x${string}` {
-  return keccak256(encodeAbiParameters(artifactRefParameters, [artifact]));
+  const validated = artifactRefSchema.parse(artifact);
+  return keccak256(encodeAbiParameters(artifactRefParameters, [validated]));
 }
 
 export function hashJobTerms(terms: JobTerms): `0x${string}` {
+  const validated = jobTermsSchema.parse(terms);
   return keccak256(
     encodeAbiParameters(jobTermsParameters, [
       {
-        ...terms,
-        workDeadline: BigInt(terms.workDeadline),
-        challengeDeadlineSeconds: BigInt(terms.challengeDeadlineSeconds),
+        ...validated,
+        workDeadline: BigInt(validated.workDeadline),
+        challengeDeadlineSeconds: BigInt(validated.challengeDeadlineSeconds),
       },
     ]),
   );

@@ -55,6 +55,12 @@ describe("EIP-712 typed data definitions", () => {
 });
 
 describe("hashCreateJobIntent", () => {
+  it("matches the canonical known-answer vector", () => {
+    expect(hashCreateJobIntent(createJobIntent, 8453, verifyingContract)).toBe(
+      "0x9932060537329b4fc0afc57224bacca5e84723916f55ad4f4c8d0e4baddc3284",
+    );
+  });
+
   it("is deterministic", () => {
     expect(hashCreateJobIntent(createJobIntent, 8453, verifyingContract)).toBe(
       hashCreateJobIntent(createJobIntent, 8453, verifyingContract),
@@ -118,6 +124,12 @@ describe("hashCreateJobIntent", () => {
 });
 
 describe("hashSubmitResultIntent", () => {
+  it("matches the canonical known-answer vector", () => {
+    expect(
+      hashSubmitResultIntent(submitResultIntent, 8453, verifyingContract),
+    ).toBe("0xe87392b537848f2a8767bdabc5dac15c01df409a78111f828ba37cae68f81582");
+  });
+
   it("is deterministic", () => {
     expect(
       hashSubmitResultIntent(submitResultIntent, 8453, verifyingContract),

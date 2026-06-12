@@ -28,6 +28,13 @@ const rawTerms = {
 } as const;
 
 describe("hashArtifactRef", () => {
+  it("matches the canonical known-answer vector", () => {
+    const artifact = jobTermsSchema.parse(rawTerms).spec;
+    expect(hashArtifactRef(artifact)).toBe(
+      "0x0acb1ab72a1234426d129abec27af9dd84b6c988f1814fc8b2bd3a26f9757cc0",
+    );
+  });
+
   it("is deterministic and sensitive to every artifact field", () => {
     const artifact = jobTermsSchema.parse(rawTerms).spec;
     const hash = hashArtifactRef(artifact);
@@ -54,6 +61,23 @@ describe("hashArtifactRef", () => {
 });
 
 describe("hashJobTerms", () => {
+  it("matches the canonical known-answer vector", () => {
+    expect(hashJobTerms(jobTermsSchema.parse(rawTerms))).toBe(
+      "0x72752b96efc67084416198b2e664c77789b6f0e6bcc1590c8254cf05b75f32c3",
+    );
+  });
+
+  it("rejects semantically invalid terms at the public hash boundary", () => {
+    const terms = jobTermsSchema.parse(rawTerms);
+    expect(() =>
+      hashJobTerms({ ...terms, paymentToken: "0x0000000000000000000000000000000000000000" }),
+    ).toThrow();
+    expect(() => hashJobTerms({ ...terms, paymentAmount: 0n })).toThrow();
+    expect(() =>
+      hashJobTerms({ ...terms, verificationMethod: "evm.transaction.v1" }),
+    ).toThrow();
+  });
+
   it("remains stable after a JSON serialization and schema-parse round trip", () => {
     const terms = jobTermsSchema.parse(rawTerms);
     const roundTripped = jobTermsSchema.parse(
@@ -67,15 +91,10 @@ describe("hashJobTerms", () => {
     const terms = jobTermsSchema.parse(rawTerms);
     const hash = hashJobTerms(terms);
     const changes: Array<(value: JobTerms) => JobTerms> = [
-      (value) => ({ ...value, schema: "pharos.escrow.job.v2" as never }),
       (value) => ({
         ...value,
         jobType: "onchain.execution.v1",
         verificationMethod: "evm.transaction.v1",
-      }),
-      (value) => ({
-        ...value,
-        verificationMethod: "evm.transaction.v1" as never,
       }),
       (value) => ({
         ...value,

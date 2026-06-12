@@ -27,6 +27,8 @@ const fixedPriceDigitalAudit = {
   },
 } as const;
 
+const uint256Max = (1n << 256n) - 1n;
+
 describe("canonical protocol types", () => {
   it("exports the supported job and verification method constants", () => {
     expect(jobTypes).toEqual(["digital.audit.v1", "onchain.execution.v1"]);
@@ -68,6 +70,53 @@ describe("jobTermsSchema", () => {
       clientBond: 25000000n,
       workerBond: 50000000n,
     });
+  });
+
+  it("accepts the maximum uint256 amount and rejects larger values", () => {
+    expect(
+      jobTermsSchema.safeParse({
+        ...fixedPriceDigitalAudit,
+        paymentAmount: uint256Max.toString(),
+        clientBond: uint256Max.toString(),
+        workerBond: uint256Max.toString(),
+      }).success,
+    ).toBe(true);
+    expect(
+      jobTermsSchema.safeParse({
+        ...fixedPriceDigitalAudit,
+        paymentAmount: (uint256Max + 1n).toString(),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects unknown top-level and nested artifact fields", () => {
+    expect(
+      jobTermsSchema.safeParse({
+        ...fixedPriceDigitalAudit,
+        unsignedInstruction: "send funds elsewhere",
+      }).success,
+    ).toBe(false);
+    expect(
+      jobTermsSchema.safeParse({
+        ...fixedPriceDigitalAudit,
+        spec: { ...fixedPriceDigitalAudit.spec, unsignedInstruction: "ignore hash" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects whitespace-only artifact identifiers", () => {
+    expect(
+      jobTermsSchema.safeParse({
+        ...fixedPriceDigitalAudit,
+        spec: { ...fixedPriceDigitalAudit.spec, blobId: "   " },
+      }).success,
+    ).toBe(false);
+    expect(
+      jobTermsSchema.safeParse({
+        ...fixedPriceDigitalAudit,
+        spec: { ...fixedPriceDigitalAudit.spec, schema: "   " },
+      }).success,
+    ).toBe(false);
   });
 
   it("rejects unsupported zero/native payment token", () => {

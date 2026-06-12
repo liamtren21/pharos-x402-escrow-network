@@ -3,6 +3,8 @@ import { z } from "zod";
 
 import { jobTypes, verificationMethods } from "./types.js";
 
+const uint256Max = (1n << 256n) - 1n;
+
 const bytes32Schema = z
   .string()
   .regex(/^0x[0-9a-fA-F]{64}$/) as z.ZodType<`0x${string}`>;
@@ -19,9 +21,14 @@ const paymentTokenSchema = addressSchema.refine(
 );
 
 const decimalBigIntSchema = z
-  .string()
-  .regex(/^(0|[1-9]\d*)$/)
-  .transform((value) => BigInt(value));
+  .union([
+    z
+      .string()
+      .regex(/^(0|[1-9]\d*)$/)
+      .transform((value) => BigInt(value)),
+    z.bigint().nonnegative(),
+  ])
+  .refine((value) => value <= uint256Max, "Amount exceeds uint256");
 
 const positiveAmountSchema = decimalBigIntSchema.refine(
   (value) => value > 0n,
@@ -35,11 +42,11 @@ const deadlineSchema = z
   .max(Number.MAX_SAFE_INTEGER);
 
 export const artifactRefSchema = z.object({
-  blobId: z.string().min(1),
+  blobId: z.string().min(1).refine((value) => value.trim().length > 0),
   contentHash: bytes32Schema,
-  schema: z.string().min(1),
+  schema: z.string().min(1).refine((value) => value.trim().length > 0),
   accessPolicyHash: bytes32Schema,
-});
+}).strict();
 
 export const jobTermsSchema = z
   .object({
@@ -54,6 +61,7 @@ export const jobTermsSchema = z
     challengeDeadlineSeconds: deadlineSchema,
     spec: artifactRefSchema,
   })
+  .strict()
   .superRefine((terms, context) => {
     const expectedMethod =
       terms.jobType === "digital.audit.v1"
