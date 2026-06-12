@@ -8,4 +8,5 @@ typechain-types/
 .env.*
 !.env.example
 *.log
+*.tsbuildinfo
 packages/contracts/ignition/deployments/
