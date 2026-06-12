@@ -80,6 +80,8 @@ contract EscrowInvariantTest is Test {
         manager.verifyResult(terminalJobId);
         vm.prank(CLIENT);
         manager.acceptResult(terminalJobId);
+
+        targetContract(address(manager));
     }
 
     function invariant_VaultBalanceEqualsOpenJobLiabilities() public view {
