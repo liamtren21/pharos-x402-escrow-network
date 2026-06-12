@@ -23,4 +23,12 @@ library ProtocolErrors {
     error InvalidAllocation(bytes32 jobId);
     error InvalidBalanceDelta(uint256 expected, uint256 actual);
     error InsufficientTokenBalance(address token, uint256 balance, uint256 liability);
+    error InvalidTermsCommitment(bytes32 expected, bytes32 actual);
+    error InvalidModule(address module);
+    error UnsupportedModule(address module, bytes32 moduleType, uint32 moduleVersion);
+    error DeadlineNotReached(uint256 deadline);
+    error DeadlinePassed(uint256 deadline);
+    error VerificationRejected(bytes32 jobId);
+    error InvalidSignature(address signer);
+    error InvalidNonce(address signer, uint256 expected, uint256 actual);
 }

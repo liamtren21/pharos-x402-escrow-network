@@ -2,6 +2,26 @@
 pragma solidity ^0.8.28;
 
 library JobTypes {
+    struct ArtifactRef {
+        string blobId;
+        bytes32 contentHash;
+        string schema;
+        bytes32 accessPolicyHash;
+    }
+
+    struct CanonicalJobTerms {
+        string schema;
+        string jobType;
+        string verificationMethod;
+        address paymentToken;
+        uint256 paymentAmount;
+        uint256 clientBond;
+        uint256 workerBond;
+        uint64 workDeadline;
+        uint64 challengeDeadlineSeconds;
+        ArtifactRef spec;
+    }
+
     enum JobState {
         Draft,
         Open,
