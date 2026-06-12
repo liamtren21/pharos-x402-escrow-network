@@ -31,4 +31,6 @@ library ProtocolErrors {
     error VerificationRejected(bytes32 jobId);
     error InvalidSignature(address signer);
     error InvalidNonce(address signer, uint256 expected, uint256 actual);
+    error DuplicateReceipt(bytes32 jobId);
+    error UnknownReceipt(bytes32 jobId);
 }

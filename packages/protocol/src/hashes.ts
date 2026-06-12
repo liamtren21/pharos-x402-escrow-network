@@ -1,7 +1,7 @@
 import { encodeAbiParameters, keccak256 } from "viem";
 
 import { artifactRefSchema, jobTermsSchema } from "./schemas.js";
-import type { ArtifactRef, JobTerms } from "./types.js";
+import type { ArtifactRef, JobTerms, SettlementReceipt } from "./types.js";
 
 const artifactRefParameters = [
   {
@@ -39,6 +39,24 @@ const jobTermsParameters = [
   },
 ] as const;
 
+const settlementReceiptParameters = [
+  {
+    name: "receipt",
+    type: "tuple",
+    components: [
+      { name: "jobId", type: "bytes32" },
+      { name: "terminalState", type: "uint8" },
+      { name: "paymentAmount", type: "uint256" },
+      { name: "treasuryFee", type: "uint256" },
+      { name: "clientBond", type: "uint256" },
+      { name: "workerBond", type: "uint256" },
+      { name: "resultHash", type: "bytes32" },
+      { name: "evidenceHash", type: "bytes32" },
+      { name: "timestamp", type: "uint64" },
+    ],
+  },
+] as const;
+
 export function hashArtifactRef(artifact: ArtifactRef): `0x${string}` {
   const validated = artifactRefSchema.parse(artifact);
   return keccak256(encodeAbiParameters(artifactRefParameters, [validated]));
@@ -53,6 +71,14 @@ export function hashJobTerms(terms: JobTerms): `0x${string}` {
         workDeadline: BigInt(validated.workDeadline),
         challengeDeadlineSeconds: BigInt(validated.challengeDeadlineSeconds),
       },
+    ]),
+  );
+}
+
+export function hashSettlementReceipt(receipt: SettlementReceipt): `0x${string}` {
+  return keccak256(
+    encodeAbiParameters(settlementReceiptParameters, [
+      { ...receipt, timestamp: BigInt(receipt.timestamp) },
     ]),
   );
 }

@@ -7,6 +7,7 @@ import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/Signa
 
 import {EscrowVault} from "./EscrowVault.sol";
 import {JobRegistry} from "./JobRegistry.sol";
+import {ReceiptRegistry} from "./ReceiptRegistry.sol";
 import {IAssignmentModule} from "../interfaces/IAssignmentModule.sol";
 import {IBondModule} from "../interfaces/IBondModule.sol";
 import {IFeeModule} from "../interfaces/IFeeModule.sol";
@@ -31,6 +32,7 @@ contract JobManager is ReentrancyGuard, EIP712 {
 
     JobRegistry public immutable registry;
     EscrowVault public immutable vault;
+    ReceiptRegistry public immutable receipts;
     address public immutable treasury;
 
     mapping(bytes32 jobId => bytes32 resultHash) public resultHashes;
@@ -46,6 +48,7 @@ contract JobManager is ReentrancyGuard, EIP712 {
         treasury = treasury_;
         registry = new JobRegistry(address(this));
         vault = new EscrowVault(address(this));
+        receipts = new ReceiptRegistry(address(this));
     }
 
     function hashCanonicalTerms(JobTypes.CanonicalJobTerms calldata terms)
@@ -226,6 +229,7 @@ contract JobManager is ReentrancyGuard, EIP712 {
         }
         vault.refund(jobId, job.client);
         registry.setState(jobId, JobTypes.JobState.Refunded);
+        _recordReceipt(jobId, job, JobTypes.JobState.Refunded, 0);
     }
 
     function _settle(bytes32 jobId, JobTypes.Job memory job) private {
@@ -240,6 +244,29 @@ contract JobManager is ReentrancyGuard, EIP712 {
         settlement.treasuryFee += fee;
         vault.settle(jobId, settlement);
         registry.setState(jobId, JobTypes.JobState.Settled);
+        _recordReceipt(jobId, job, JobTypes.JobState.Settled, settlement.treasuryFee);
+    }
+
+    function _recordReceipt(
+        bytes32 jobId,
+        JobTypes.Job memory job,
+        JobTypes.JobState terminalState,
+        uint256 treasuryFee
+    ) private {
+        receipts.recordReceipt(
+            jobId,
+            JobTypes.SettlementReceipt({
+                jobId: jobId,
+                terminalState: terminalState,
+                paymentAmount: job.terms.paymentAmount,
+                treasuryFee: treasuryFee,
+                clientBond: job.terms.clientBond,
+                workerBond: job.terms.workerBond,
+                resultHash: resultHashes[jobId],
+                evidenceHash: evidenceHashes[jobId],
+                timestamp: uint64(block.timestamp)
+            })
+        );
     }
 
     function _validateModules(JobTypes.ModuleSet calldata modules) private view {

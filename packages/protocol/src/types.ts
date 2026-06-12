@@ -27,3 +27,15 @@ export interface JobTerms {
   challengeDeadlineSeconds: number;
   spec: ArtifactRef;
 }
+
+export interface SettlementReceipt {
+  jobId: `0x${string}`;
+  terminalState: number;
+  paymentAmount: bigint;
+  treasuryFee: bigint;
+  clientBond: bigint;
+  workerBond: bigint;
+  resultHash: `0x${string}`;
+  evidenceHash: `0x${string}`;
+  timestamp: number;
+}

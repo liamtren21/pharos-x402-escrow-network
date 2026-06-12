@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   hashArtifactRef,
   hashJobTerms,
+  hashSettlementReceipt,
   jobTermsSchema,
   type JobTerms,
 } from "../src/index.js";
@@ -57,6 +58,24 @@ describe("hashArtifactRef", () => {
     for (const change of changes) {
       expect(hashArtifactRef({ ...artifact, ...change })).not.toBe(hash);
     }
+  });
+});
+
+describe("hashSettlementReceipt", () => {
+  it("matches the Solidity known-answer vector", () => {
+    expect(
+      hashSettlementReceipt({
+        jobId: `0x${"11".repeat(32)}`,
+        terminalState: 8,
+        paymentAmount: 1_000n,
+        treasuryFee: 10n,
+        clientBond: 50n,
+        workerBond: 25n,
+        resultHash: `0x${"22".repeat(32)}`,
+        evidenceHash: `0x${"33".repeat(32)}`,
+        timestamp: 1_700_000_000,
+      }),
+    ).toBe("0x5e5502a68d2ba692248b8a6b38c39e40c4a280e5f6f949815358f2ad68f3c544");
   });
 });
 

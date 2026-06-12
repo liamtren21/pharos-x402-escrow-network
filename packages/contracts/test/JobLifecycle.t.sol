@@ -95,6 +95,14 @@ contract JobLifecycleTest is Test {
         assertEq(token.balanceOf(TREASURY), 10 ether);
         assertEq(token.balanceOf(address(vault)), 0);
         assertEq(vault.outstandingLiability(address(token)), 0);
+        JobTypes.SettlementReceipt memory receipt = manager.receipts().getReceipt(jobId);
+        assertEq(uint256(receipt.terminalState), uint256(JobTypes.JobState.Settled));
+        assertEq(receipt.paymentAmount, 1_000 ether);
+        assertEq(receipt.treasuryFee, 10 ether);
+        assertEq(receipt.clientBond, 50 ether);
+        assertEq(receipt.workerBond, 25 ether);
+        assertEq(receipt.resultHash, RESULT_HASH);
+        assertEq(receipt.evidenceHash, keccak256(hex"1234"));
 
         vm.expectRevert(
             abi.encodeWithSelector(ProtocolErrors.InvalidState.selector, JobTypes.JobState.Settled)
@@ -255,6 +263,11 @@ contract JobLifecycleTest is Test {
 
         assertEq(uint256(registry.getJob(jobId).state), uint256(JobTypes.JobState.Refunded));
         assertEq(token.balanceOf(CLIENT), 1_050 ether);
+        JobTypes.SettlementReceipt memory receipt = manager.receipts().getReceipt(jobId);
+        assertEq(uint256(receipt.terminalState), uint256(JobTypes.JobState.Refunded));
+        assertEq(receipt.paymentAmount, 1_000 ether);
+        assertEq(receipt.treasuryFee, 0);
+        assertEq(receipt.resultHash, bytes32(0));
     }
 
     function test_CannotRefundAResultSubmittedBeforeDeadline() public {

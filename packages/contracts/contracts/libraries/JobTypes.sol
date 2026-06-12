@@ -87,9 +87,14 @@ library JobTypes {
 
     struct SettlementReceipt {
         bytes32 jobId;
-        address recipient;
-        uint256 amount;
-        bytes32 settlementHash;
+        JobState terminalState;
+        uint256 paymentAmount;
+        uint256 treasuryFee;
+        uint256 clientBond;
+        uint256 workerBond;
+        bytes32 resultHash;
+        bytes32 evidenceHash;
+        uint64 timestamp;
     }
 
     struct DisputeRuling {
