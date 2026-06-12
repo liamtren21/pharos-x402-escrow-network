@@ -66,6 +66,33 @@ contract JobRegistryTest is Test {
         assertTrue(job.modulesFrozen);
     }
 
+    function test_AssignmentEmitsWorkerAssignedAndJobStateChanged() public {
+        bytes32 jobId = _createJob(CLIENT, _validTerms());
+
+        vm.expectEmit(true, true, false, true);
+        emit WorkerAssigned(jobId, WORKER);
+        vm.expectEmit(true, false, false, true);
+        emit JobStateChanged(jobId, JobTypes.JobState.Draft, JobTypes.JobState.Assigned);
+        vm.prank(MANAGER);
+        registry.assignWorker(jobId, WORKER, _validModules());
+    }
+
+    function test_AssignmentFromOpenSucceeds() public {
+        bytes32 jobId = _createJob(CLIENT, _validTerms());
+        JobTypes.ModuleSet memory modules = _validModules();
+        vm.prank(MANAGER);
+        registry.setState(jobId, JobTypes.JobState.Open);
+
+        vm.prank(MANAGER);
+        registry.assignWorker(jobId, WORKER, modules);
+
+        JobTypes.Job memory job = registry.getJob(jobId);
+        assertEq(job.worker, WORKER);
+        assertEq(uint256(job.state), uint256(JobTypes.JobState.Assigned));
+        _assertModulesEqual(job.modules, modules);
+        assertTrue(job.modulesFrozen);
+    }
+
     function test_CannotAssignTwice() public {
         bytes32 jobId = _createJob(CLIENT, _validTerms());
         JobTypes.ModuleSet memory modules = _validModules();
@@ -132,6 +159,16 @@ contract JobRegistryTest is Test {
         _expectInvalidTerms(terms);
     }
 
+    function test_AcceptsZeroClientAndWorkerBonds() public {
+        JobTypes.JobTerms memory terms = _validTerms();
+        terms.clientBond = 0;
+        terms.workerBond = 0;
+
+        JobTypes.Job memory job = registry.getJob(_createJob(CLIENT, terms));
+        assertEq(job.terms.clientBond, 0);
+        assertEq(job.terms.workerBond, 0);
+    }
+
     function test_RejectsInvalidAssignmentInputs() public {
         bytes32 jobId = _createJob(CLIENT, _validTerms());
 
@@ -144,6 +181,33 @@ contract JobRegistryTest is Test {
         vm.expectRevert(ProtocolErrors.InvalidModuleSet.selector);
         vm.prank(MANAGER);
         registry.assignWorker(jobId, WORKER, modules);
+    }
+
+    function test_RejectsEachZeroModulePosition() public {
+        bytes32 jobId = _createJob(CLIENT, _validTerms());
+        JobTypes.ModuleSet memory modules = _validModules();
+        modules.assignment = address(0);
+        _expectInvalidModuleSet(jobId, modules);
+
+        modules = _validModules();
+        modules.payment = address(0);
+        _expectInvalidModuleSet(jobId, modules);
+
+        modules = _validModules();
+        modules.verifier = address(0);
+        _expectInvalidModuleSet(jobId, modules);
+
+        modules = _validModules();
+        modules.dispute = address(0);
+        _expectInvalidModuleSet(jobId, modules);
+
+        modules = _validModules();
+        modules.bond = address(0);
+        _expectInvalidModuleSet(jobId, modules);
+
+        modules = _validModules();
+        modules.fee = address(0);
+        _expectInvalidModuleSet(jobId, modules);
     }
 
     function test_RejectsAssignmentOutsideDraftOrOpen() public {
@@ -242,6 +306,12 @@ contract JobRegistryTest is Test {
         vm.expectRevert(ProtocolErrors.InvalidValue.selector);
         vm.prank(MANAGER);
         registry.createJob(CLIENT, terms);
+    }
+
+    function _expectInvalidModuleSet(bytes32 jobId, JobTypes.ModuleSet memory modules) internal {
+        vm.expectRevert(ProtocolErrors.InvalidModuleSet.selector);
+        vm.prank(MANAGER);
+        registry.assignWorker(jobId, WORKER, modules);
     }
 
     function _expectedJobId(address client, uint256 nonce, bytes32 termsHash)
