@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+
 import {IFeeModule} from "../interfaces/IFeeModule.sol";
 
 contract FlatFee is IFeeModule {
@@ -18,6 +20,6 @@ contract FlatFee is IFeeModule {
     }
 
     function quoteFee(uint256 workerPayment, bool isRefund) external pure returns (uint256) {
-        return isRefund ? 0 : workerPayment * FEE_BPS / BPS_DENOMINATOR;
+        return isRefund ? 0 : Math.mulDiv(workerPayment, FEE_BPS, BPS_DENOMINATOR);
     }
 }

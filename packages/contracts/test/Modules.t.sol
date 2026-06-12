@@ -64,6 +64,14 @@ contract ModulesTest is Test {
         assertEq(workerBond, 25 ether);
     }
 
+    function test_FlatBondHandlesMaximumPaymentWithoutIntermediateOverflow() public {
+        FlatBond module = new FlatBond(10_000, 10_000);
+        (uint256 clientBond, uint256 workerBond) = module.quoteBonds(type(uint256).max);
+
+        assertEq(clientBond, type(uint256).max);
+        assertEq(workerBond, type(uint256).max);
+    }
+
     function test_FlatBondRejectsBasisPointsAboveOneHundredPercent() public {
         vm.expectRevert(ProtocolErrors.InvalidValue.selector);
         new FlatBond(10_001, 0);
@@ -75,6 +83,11 @@ contract ModulesTest is Test {
         FlatFee module = new FlatFee();
         assertEq(module.quoteFee(1_000 ether, false), 10 ether);
         assertEq(module.quoteFee(1_000 ether, true), 0);
+    }
+
+    function test_FlatFeeHandlesMaximumPaymentWithoutIntermediateOverflow() public {
+        FlatFee module = new FlatFee();
+        assertEq(module.quoteFee(type(uint256).max, false), type(uint256).max / 100);
     }
 
     function test_ModulesExposeStableUniqueTypesAndVersionOne() public {

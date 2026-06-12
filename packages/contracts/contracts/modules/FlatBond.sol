@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
+
 import {IBondModule} from "../interfaces/IBondModule.sol";
 import {ProtocolErrors} from "../libraries/ProtocolErrors.sol";
 
@@ -33,7 +35,7 @@ contract FlatBond is IBondModule {
         view
         returns (uint256 clientBond, uint256 workerBond)
     {
-        clientBond = paymentAmount * clientBondBps / BPS_DENOMINATOR;
-        workerBond = paymentAmount * workerBondBps / BPS_DENOMINATOR;
+        clientBond = Math.mulDiv(paymentAmount, clientBondBps, BPS_DENOMINATOR);
+        workerBond = Math.mulDiv(paymentAmount, workerBondBps, BPS_DENOMINATOR);
     }
 }
