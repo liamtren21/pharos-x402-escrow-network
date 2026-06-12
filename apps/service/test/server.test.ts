@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createRequestHandler } from "../src/server.js";
+import { createHttpServer, createRequestHandler } from "../src/server.js";
 
 const secret = `0x${"11".repeat(32)}`;
 const jobId = `0x${"12".repeat(32)}`;
@@ -85,5 +85,109 @@ describe("request handler", () => {
     );
 
     expect(await response.json()).toMatchObject({ ok: false, code });
+  });
+
+  it("handles allowed browser preflight with narrowly scoped CORS headers", async () => {
+    const response = await createRequestHandler(actions, {
+      allowedOrigin: "http://localhost:5173",
+    })(
+      new Request("http://service/jobs/create", {
+        method: "OPTIONS",
+        headers: {
+          origin: "http://localhost:5173",
+          "access-control-request-method": "POST",
+          "access-control-request-headers": "content-type",
+        },
+      }),
+    );
+
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
+    expect(response.headers.get("access-control-allow-methods")).toBe("GET, POST, OPTIONS");
+    expect(response.headers.get("access-control-allow-headers")).toBe("Content-Type");
+    expect(response.headers.get("access-control-allow-credentials")).toBeNull();
+  });
+
+  it("rejects browser preflight from any other origin", async () => {
+    const response = await createRequestHandler(actions, {
+      allowedOrigin: "http://localhost:5173",
+    })(
+      new Request("http://service/jobs/create", {
+        method: "OPTIONS",
+        headers: { origin: "https://evil.example" },
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "CORS_ORIGIN_DENIED" });
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it.each([
+    ["DELETE", "content-type"],
+    ["POST", "authorization"],
+  ])("rejects preflight requesting %s with %s", async (method, headers) => {
+    const response = await createRequestHandler(actions, {
+      allowedOrigin: "http://localhost:5173",
+    })(
+      new Request("http://service/jobs/create", {
+        method: "OPTIONS",
+        headers: {
+          origin: "http://localhost:5173",
+          "access-control-request-method": method,
+          "access-control-request-headers": headers,
+        },
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: "CORS_PREFLIGHT_DENIED" });
+  });
+
+  it("adds CORS headers to allowed-origin API responses", async () => {
+    const response = await createRequestHandler(actions, {
+      allowedOrigin: "http://localhost:5173",
+    })(
+      new Request("http://service/health", {
+        headers: { origin: "http://localhost:5173" },
+      }),
+    );
+
+    expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
+    expect(response.headers.get("vary")).toContain("Origin");
+  });
+});
+
+describe("Node HTTP boundary", () => {
+  it("rejects JSON request bodies larger than 64 KiB with a structured 413", async () => {
+    const server = createHttpServer(actions, {
+      allowedOrigin: "http://localhost:5173",
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (address === null || typeof address === "string") throw new Error("Expected TCP address");
+
+    try {
+      const response = await fetch(`http://127.0.0.1:${address.port}/jobs/create`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:5173",
+        },
+        body: JSON.stringify({ padding: "x".repeat(65_536) }),
+      });
+
+      expect(response.status).toBe(413);
+      expect(await response.json()).toEqual({
+        ok: false,
+        code: "REQUEST_BODY_TOO_LARGE",
+        message: "Request body must not exceed 65536 bytes",
+      });
+      expect(response.headers.get("access-control-allow-origin")).toBe("http://localhost:5173");
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => error ? reject(error) : resolve()),
+      );
+    }
   });
 });

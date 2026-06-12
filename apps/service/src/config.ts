@@ -18,6 +18,7 @@ export interface ServiceConfig {
   registry: Address;
   verifier: Address;
   expectedArtifactHash: Hash;
+  allowedOrigin: string;
 }
 
 type Env = Partial<Record<
@@ -26,6 +27,7 @@ type Env = Partial<Record<
   | "PHAROS_DEPLOYER_PRIVATE_KEY"
   | "PHAROS_DEPLOYMENT_FILE"
   | "PHAROS_EXPECTED_ARTIFACT_HASH"
+  | "SERVICE_ALLOWED_ORIGIN"
   | "SERVICE_PORT",
   string
 >>;
@@ -70,13 +72,22 @@ export function loadServiceConfig(
   }
 
   const expectedArtifactHash = required(env, "PHAROS_EXPECTED_ARTIFACT_HASH");
-  if (!isHash(expectedArtifactHash)) {
-    throw new Error("PHAROS_EXPECTED_ARTIFACT_HASH must be a bytes32 hex value");
+  if (!isHash(expectedArtifactHash) || /^0x0{64}$/i.test(expectedArtifactHash)) {
+    throw new Error("PHAROS_EXPECTED_ARTIFACT_HASH must be a non-zero bytes32 hex value");
   }
 
   const port = Number(env.SERVICE_PORT ?? 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("SERVICE_PORT must be an integer between 1 and 65535");
+  }
+  const allowedOrigin = new URL(
+    env.SERVICE_ALLOWED_ORIGIN ?? "http://localhost:5173",
+  );
+  if (allowedOrigin.origin !== allowedOrigin.href.replace(/\/$/, "")) {
+    throw new Error("SERVICE_ALLOWED_ORIGIN must be one HTTP(S) origin without a path");
+  }
+  if (!["http:", "https:"].includes(allowedOrigin.protocol)) {
+    throw new Error("SERVICE_ALLOWED_ORIGIN must be one HTTP(S) origin without a path");
   }
 
   return {
@@ -88,5 +99,6 @@ export function loadServiceConfig(
     registry: manifest.core.registry,
     verifier: manifest.modules.verifier,
     expectedArtifactHash,
+    allowedOrigin: allowedOrigin.origin,
   };
 }

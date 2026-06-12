@@ -18,6 +18,8 @@ const privateKey = process.env.PHAROS_DEPLOYER_PRIVATE_KEY;
 if (!privateKey || !isHash(privateKey)) throw new Error("PHAROS_DEPLOYER_PRIVATE_KEY is required");
 const backend = createViemBackend(config, privateKey);
 await backend.assertReady?.();
-createHttpServer(createServiceActions(config, backend)).listen(config.port, () => {
+createHttpServer(createServiceActions(config, backend), {
+  allowedOrigin: config.allowedOrigin,
+}).listen(config.port, () => {
   console.log(`Pharos Atlantic service listening on port ${config.port}`);
 });

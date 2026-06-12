@@ -46,12 +46,28 @@ const dependencies = {
 };
 
 describe("loadServiceConfig", () => {
-  it.each(["PHAROS_DEPLOYER_PRIVATE_KEY", "PHAROS_DEPLOYMENT_FILE"] as const)(
+  it.each([
+    "PHAROS_DEPLOYER_PRIVATE_KEY",
+    "PHAROS_DEPLOYMENT_FILE",
+    "PHAROS_EXPECTED_ARTIFACT_HASH",
+  ] as const)(
     "rejects missing %s",
     (name) => {
       expect(() =>
         loadServiceConfig({ ...validEnv, [name]: undefined }, dependencies),
       ).toThrow(name);
+    },
+  );
+
+  it.each(["bad", `0x${"00".repeat(31)}`, `0x${"00".repeat(32)}`])(
+    "rejects invalid PHAROS_EXPECTED_ARTIFACT_HASH %s",
+    (value) => {
+      expect(() =>
+        loadServiceConfig(
+          { ...validEnv, PHAROS_EXPECTED_ARTIFACT_HASH: value },
+          dependencies,
+        ),
+      ).toThrow("PHAROS_EXPECTED_ARTIFACT_HASH");
     },
   );
 
@@ -76,5 +92,14 @@ describe("loadServiceConfig", () => {
     expect(config).not.toHaveProperty("privateKey");
     expect(config.serviceWallet).toBe(address);
     expect(config.expectedArtifactHash).toBe(hash);
+    expect(config.allowedOrigin).toBe("http://localhost:5173");
+  });
+
+  it("accepts one configured browser origin", () => {
+    const config = loadServiceConfig(
+      { ...validEnv, SERVICE_ALLOWED_ORIGIN: "https://dashboard.example" },
+      dependencies,
+    );
+    expect(config.allowedOrigin).toBe("https://dashboard.example");
   });
 });

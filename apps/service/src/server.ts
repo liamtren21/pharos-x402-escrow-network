@@ -6,9 +6,23 @@ import type { ServiceActions } from "./actions.js";
 import { ApiError, asApiError, supportedActions, validateActionRequest } from "./validation.js";
 
 type RequestHandler = (request: Request) => Promise<Response>;
+interface ServerOptions {
+  allowedOrigin?: string;
+  maxBodyBytes?: number;
+}
+
+const DEFAULT_MAX_BODY_BYTES = 64 * 1024;
 
 function json(value: unknown, status = 200): Response {
   return Response.json(value, { status });
+}
+
+function corsResponse(response: Response, request: Request, allowedOrigin?: string): Response {
+  if (!allowedOrigin || request.headers.get("origin") !== allowedOrigin) return response;
+  const headers = new Headers(response.headers);
+  headers.set("access-control-allow-origin", allowedOrigin);
+  headers.set("vary", "Origin");
+  return new Response(response.body, { status: response.status, headers });
 }
 
 async function requestBody(request: Request): Promise<Record<string, unknown>> {
@@ -21,18 +35,53 @@ async function requestBody(request: Request): Promise<Record<string, unknown>> {
   }
 }
 
-export function createRequestHandler(actions: ServiceActions): RequestHandler {
+export function createRequestHandler(
+  actions: ServiceActions,
+  options: ServerOptions = {},
+): RequestHandler {
   return async (request) => {
     try {
       const url = new URL(request.url);
-      if (request.method === "GET" && url.pathname === "/health") return json(await actions.health());
+      if (request.method === "OPTIONS") {
+        if (request.headers.get("origin") !== options.allowedOrigin) {
+          throw new ApiError(403, "CORS_ORIGIN_DENIED", "Browser origin is not allowed");
+        }
+        const requestedMethod = request.headers.get("access-control-request-method");
+        const requestedHeaders = (request.headers.get("access-control-request-headers") ?? "")
+          .split(",")
+          .map((header) => header.trim().toLowerCase())
+          .filter(Boolean);
+        if (
+          !requestedMethod ||
+          !["GET", "POST"].includes(requestedMethod.toUpperCase()) ||
+          requestedHeaders.some((header) => header !== "content-type")
+        ) {
+          throw new ApiError(403, "CORS_PREFLIGHT_DENIED", "Browser preflight requested unsupported access");
+        }
+        return new Response(null, {
+          status: 204,
+          headers: {
+            "access-control-allow-origin": options.allowedOrigin,
+            "access-control-allow-methods": "GET, POST, OPTIONS",
+            "access-control-allow-headers": "Content-Type",
+            vary: "Origin",
+          },
+        });
+      }
+      if (request.method === "GET" && url.pathname === "/health") {
+        return corsResponse(json(await actions.health()), request, options.allowedOrigin);
+      }
       if (request.method !== "POST") throw new ApiError(404, "NOT_FOUND", "Endpoint not found");
 
       const body = await requestBody(request);
       if (url.pathname === "/jobs/create") {
         const context = validateActionRequest(body as unknown as import("./validation.js").ActionRequest, actions.configuredManager);
         if (context.action !== "create") throw new ApiError(400, "UNSUPPORTED_ACTION", "Request action does not match endpoint");
-        return json({ ok: true, ...(await actions.create(body as unknown as import("./actions.js").CreateJobInput)) }, 201);
+        return corsResponse(
+          json({ ok: true, ...(await actions.create(body as unknown as import("./actions.js").CreateJobInput)) }, 201),
+          request,
+          options.allowedOrigin,
+        );
       }
 
       const match = url.pathname.match(/^\/jobs\/([^/]+)\/([^/]+)$/);
@@ -48,30 +97,48 @@ export function createRequestHandler(actions: ServiceActions): RequestHandler {
       if (context.action !== endpointAction || context.action === "create") {
         throw new ApiError(400, "UNSUPPORTED_ACTION", "Request action does not match endpoint");
       }
-      return json({ ok: true, ...(await actions[context.action](context.jobId as Hash)) });
+      return corsResponse(
+        json({ ok: true, ...(await actions[context.action](context.jobId as Hash)) }),
+        request,
+        options.allowedOrigin,
+      );
     } catch (error) {
       const safe = asApiError(error);
-      return json({ ok: false, code: safe.code, message: safe.message }, safe.status);
+      return corsResponse(
+        json({ ok: false, code: safe.code, message: safe.message }, safe.status),
+        request,
+        options.allowedOrigin,
+      );
     }
   };
 }
 
-function toWebRequest(request: IncomingMessage): Request {
-  const chunks: Uint8Array[] = [];
-  request.on("data", (chunk) => chunks.push(chunk));
+async function toWebRequest(
+  request: IncomingMessage,
+  maxBodyBytes: number,
+): Promise<Request> {
+  const contentLength = Number(request.headers["content-length"] ?? 0);
+  if (contentLength > maxBodyBytes) {
+    request.resume();
+    throw new ApiError(413, "REQUEST_BODY_TOO_LARGE", `Request body must not exceed ${maxBodyBytes} bytes`);
+  }
+
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    size += buffer.byteLength;
+    if (size > maxBodyBytes) {
+      throw new ApiError(413, "REQUEST_BODY_TOO_LARGE", `Request body must not exceed ${maxBodyBytes} bytes`);
+    }
+    chunks.push(buffer);
+  }
   return new Request(`http://${request.headers.host ?? "localhost"}${request.url ?? "/"}`, {
     method: request.method,
     headers: request.headers as HeadersInit,
     body: request.method === "GET" || request.method === "HEAD"
       ? undefined
-      : new ReadableStream({
-          start(controller) {
-            request.on("end", () => {
-              for (const chunk of chunks) controller.enqueue(chunk);
-              controller.close();
-            });
-          },
-        }),
+      : Buffer.concat(chunks),
     duplex: "half",
   } as RequestInit);
 }
@@ -82,9 +149,25 @@ async function sendWebResponse(response: Response, target: ServerResponse) {
   target.end(Buffer.from(await response.arrayBuffer()));
 }
 
-export function createHttpServer(actions: ServiceActions) {
-  const handler = createRequestHandler(actions);
+export function createHttpServer(actions: ServiceActions, options: ServerOptions = {}) {
+  const handler = createRequestHandler(actions, options);
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   return createServer(async (request, response) => {
-    await sendWebResponse(await handler(toWebRequest(request)), response);
+    try {
+      await sendWebResponse(await handler(await toWebRequest(request, maxBodyBytes)), response);
+    } catch (error) {
+      const safe = asApiError(error);
+      const allowedOrigin = options.allowedOrigin;
+      const headers = allowedOrigin && request.headers.origin === allowedOrigin
+        ? { "access-control-allow-origin": allowedOrigin, vary: "Origin" }
+        : undefined;
+      await sendWebResponse(
+        Response.json(
+          { ok: false, code: safe.code, message: safe.message },
+          { status: safe.status, headers },
+        ),
+        response,
+      );
+    }
   });
 }
