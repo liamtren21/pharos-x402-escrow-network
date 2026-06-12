@@ -7,5 +7,6 @@ import {JobTypes} from "../libraries/JobTypes.sol";
 interface IVerifierModule is IProtocolModule {
     function verify(bytes32 jobId, JobTypes.Job calldata job, bytes32 artifactHash)
         external
+        view
         returns (bool);
 }
