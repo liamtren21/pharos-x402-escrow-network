@@ -47,8 +47,7 @@ writeFileSync(
   parametersFile,
   JSON.stringify({
     ProtocolCore: {
-      treasury: account.address,
-      worker: account.address,
+      serviceWallet: account.address,
       expectedArtifactHash,
     },
   }),

@@ -1,12 +1,11 @@
 import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
 
 export default buildModule("ProtocolCore", (module) => {
-  const treasury = module.getParameter("treasury");
-  const worker = module.getParameter("worker");
+  const serviceWallet = module.getParameter("serviceWallet");
   const expectedArtifactHash = module.getParameter("expectedArtifactHash");
 
-  const manager = module.contract("JobManager", [treasury]);
-  const assignment = module.contract("DirectHireAssignment", [worker]);
+  const manager = module.contract("JobManager", [serviceWallet]);
+  const assignment = module.contract("DirectHireAssignment", [serviceWallet]);
   const payment = module.contract("FixedPayment");
   const verifier = module.contract("StaticContentVerifier", [expectedArtifactHash]);
   const dispute = module.contract("DesignatedDispute");
