@@ -1,0 +1,19 @@
+{
+  "name": "@pharos-escrow/service",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "pretest": "npm run build -w @pharos-escrow/deployment && npm run build -w @pharos-escrow/protocol",
+    "test": "vitest run test",
+    "dev": "tsx src/index.ts"
+  },
+  "dependencies": {
+    "@pharos-escrow/deployment": "*",
+    "@pharos-escrow/protocol": "*",
+    "viem": "^2.52.2",
+    "zod": "^4.4.3"
+  }
+}

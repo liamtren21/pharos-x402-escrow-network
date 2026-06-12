@@ -15,6 +15,7 @@
     "deploy:local": "hardhat --config packages/contracts/hardhat.config.ts ignition deploy packages/contracts/ignition/modules/ProtocolCore.ts --parameters packages/contracts/ignition/parameters/local.json",
     "deploy:atlantic": "tsx scripts/deploy-atlantic.ts",
     "check:atlantic": "tsx scripts/check-atlantic.ts",
+    "dev:service": "npm run dev -w @pharos-escrow/service",
     "predemo:local:direct-hire": "npm run build -w @pharos-escrow/protocol && npm run build -w @pharos-escrow/sdk",
     "demo:local:direct-hire": "tsx scripts/demo-direct-hire.ts"
   },
