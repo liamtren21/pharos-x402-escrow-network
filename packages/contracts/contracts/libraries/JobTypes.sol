@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+library JobTypes {
+    enum JobState {
+        Draft,
+        Open,
+        Assigned,
+        Funded,
+        InProgress,
+        Submitted,
+        Verifying,
+        Disputed,
+        Settled,
+        Refunded,
+        Cancelled
+    }
+
+    struct JobTerms {
+        bytes32 termsHash;
+        bytes32 jobTypeHash;
+        bytes32 verificationMethodHash;
+        address paymentToken;
+        uint256 paymentAmount;
+        uint256 clientBond;
+        uint256 workerBond;
+        uint64 workDeadline;
+        uint64 challengeDeadlineSeconds;
+        bytes32 specHash;
+    }
+
+    struct ModuleSet {
+        address assignment;
+        address payment;
+        address verifier;
+        address dispute;
+        address bond;
+        address fee;
+    }
+
+    struct Job {
+        address client;
+        address worker;
+        JobState state;
+        JobTerms terms;
+        ModuleSet modules;
+        bool modulesFrozen;
+    }
+
+    struct Settlement {
+        address recipient;
+        uint256 paymentAmount;
+        uint256 clientBondRefund;
+        uint256 workerBondRefund;
+        uint256 protocolFee;
+    }
+
+    struct LockedBalance {
+        address token;
+        uint256 paymentAmount;
+        uint256 clientBond;
+        uint256 workerBond;
+    }
+
+    struct SettlementReceipt {
+        bytes32 jobId;
+        address recipient;
+        uint256 amount;
+        bytes32 settlementHash;
+    }
+
+    struct DisputeRuling {
+        address paymentRecipient;
+        uint16 clientAwardBps;
+        uint16 workerAwardBps;
+        bytes32 rulingHash;
+    }
+}
