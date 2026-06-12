@@ -1,0 +1,29 @@
+{
+  "name": "@pharos-escrow/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "prebuild": "npm run build -w @pharos-escrow/deployment && npm run build -w @pharos-escrow/protocol && npm run build -w @pharos-escrow/sdk",
+    "build": "tsc -b && vite build",
+    "pretest": "npm run build -w @pharos-escrow/deployment && npm run build -w @pharos-escrow/protocol && npm run build -w @pharos-escrow/sdk",
+    "test": "vitest run test"
+  },
+  "dependencies": {
+    "@pharos-escrow/deployment": "*",
+    "@pharos-escrow/protocol": "*",
+    "@pharos-escrow/sdk": "*",
+    "@vitejs/plugin-react": "^5.0.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "viem": "^2.52.2",
+    "vite": "^8.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

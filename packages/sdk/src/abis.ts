@@ -8,6 +8,13 @@ export const managerAbi = [
   },
   {
     type: "function",
+    name: "assignmentAccepted",
+    stateMutability: "view",
+    inputs: [{ name: "jobId", type: "bytes32" }],
+    outputs: [{ type: "bool" }],
+  },
+  {
+    type: "function",
     name: "createJob",
     stateMutability: "nonpayable",
     inputs: [
