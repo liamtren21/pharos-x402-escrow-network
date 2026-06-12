@@ -8,6 +8,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./publishing": {
+      "types": "./dist/publishing.d.ts",
+      "import": "./dist/publishing.js"
     }
   },
   "scripts": {

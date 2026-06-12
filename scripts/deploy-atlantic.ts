@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadEnvFile } from "node:process";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -24,6 +24,11 @@ import {
   stringifyDeploymentManifest,
   type DeploymentManifest,
 } from "../packages/deployment/src/index.js";
+import {
+  getIgnitionAddressesPath,
+  resolveAtlanticDeploymentId,
+  writeFileAtomic,
+} from "../packages/deployment/src/publishing.js";
 
 try {
   loadEnvFile(".env");
@@ -37,6 +42,7 @@ if (!privateKey || !/^0x[0-9a-fA-F]{64}$/.test(privateKey)) {
 }
 
 const { rpcUrl } = getPharosAtlanticConfig(process.env);
+const deploymentId = resolveAtlanticDeploymentId(process.env.PHAROS_DEPLOYMENT_ID);
 const account = privateKeyToAccount(privateKey);
 const expectedArtifactHash =
   (process.env.PHAROS_EXPECTED_ARTIFACT_HASH as Hash | undefined) ??
@@ -66,7 +72,7 @@ try {
       "ignition",
       "deploy",
       "--deployment-id",
-      "atlantic",
+      deploymentId,
       "--parameters",
       parametersFile,
       "packages/contracts/ignition/modules/ProtocolCore.ts",
@@ -80,8 +86,9 @@ try {
   rmSync(parametersFile, { force: true });
 }
 
-const ignitionAddressesPath = resolve(
-  "packages/contracts/ignition/deployments/atlantic/deployed_addresses.json",
+const ignitionAddressesPath = getIgnitionAddressesPath(
+  resolve("packages/contracts"),
+  deploymentId,
 );
 if (!existsSync(ignitionAddressesPath)) {
   throw new Error(`Ignition address output not found: ${ignitionAddressesPath}`);
@@ -157,6 +164,5 @@ const manifest: DeploymentManifest = {
 };
 
 const manifestPath = resolve("deployments/atlantic.json");
-mkdirSync(resolve("deployments"), { recursive: true });
-writeFileSync(manifestPath, stringifyDeploymentManifest(manifest));
+writeFileAtomic(manifestPath, stringifyDeploymentManifest(manifest));
 console.log(`Wrote sanitized Atlantic deployment manifest to ${manifestPath}`);
