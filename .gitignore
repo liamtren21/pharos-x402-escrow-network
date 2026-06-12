@@ -5,4 +5,7 @@ cache/
 artifacts/
 typechain-types/
 .env
+.env.*
+!.env.example
 *.log
+packages/contracts/ignition/deployments/
