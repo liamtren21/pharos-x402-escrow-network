@@ -38,4 +38,8 @@ export interface SettlementReceipt {
   resultHash: `0x${string}`;
   evidenceHash: `0x${string}`;
   timestamp: number;
+  disputeClaimHash: `0x${string}`;
+  disputeEvidenceHash: `0x${string}`;
+  rulingHash: `0x${string}`;
+  settlementHash: `0x${string}`;
 }

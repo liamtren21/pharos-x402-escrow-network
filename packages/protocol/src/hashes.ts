@@ -53,6 +53,10 @@ const settlementReceiptParameters = [
       { name: "resultHash", type: "bytes32" },
       { name: "evidenceHash", type: "bytes32" },
       { name: "timestamp", type: "uint64" },
+      { name: "disputeClaimHash", type: "bytes32" },
+      { name: "disputeEvidenceHash", type: "bytes32" },
+      { name: "rulingHash", type: "bytes32" },
+      { name: "settlementHash", type: "bytes32" },
     ],
   },
 ] as const;

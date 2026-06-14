@@ -45,6 +45,10 @@ contract ReceiptRegistryTest is Test {
         assertEq(stored.resultHash, bytes32(uint256(0x2222222222222222222222222222222222222222222222222222222222222222)));
         assertEq(stored.evidenceHash, bytes32(uint256(0x3333333333333333333333333333333333333333333333333333333333333333)));
         assertEq(stored.timestamp, 1_700_000_000);
+        assertEq(stored.disputeClaimHash, bytes32(uint256(0x4444444444444444444444444444444444444444444444444444444444444444)));
+        assertEq(stored.disputeEvidenceHash, bytes32(uint256(0x5555555555555555555555555555555555555555555555555555555555555555)));
+        assertEq(stored.rulingHash, bytes32(uint256(0x6666666666666666666666666666666666666666666666666666666666666666)));
+        assertEq(stored.settlementHash, bytes32(uint256(0x7777777777777777777777777777777777777777777777777777777777777777)));
     }
 
     function test_ReceiptHashMatchesTypeScriptKnownAnswer() public {
@@ -52,7 +56,7 @@ contract ReceiptRegistryTest is Test {
         registry.recordReceipt(JOB_ID, _receipt());
         assertEq(
             registry.receiptHash(JOB_ID),
-            0x2a0d5a907029ee163ad7346e827c3ea227a1a8aead454fc2766c426e902a8601
+            0x7be40f2c7a68c761ec9852ad03cefbfaf162f9c776b2e751a17aaee0f376d737
         );
     }
 
@@ -78,10 +82,10 @@ contract ReceiptRegistryTest is Test {
             resultHash: bytes32(uint256(0x2222222222222222222222222222222222222222222222222222222222222222)),
             evidenceHash: bytes32(uint256(0x3333333333333333333333333333333333333333333333333333333333333333)),
             timestamp: 1_700_000_000,
-            disputeClaimHash: bytes32(0),
-            disputeEvidenceHash: bytes32(0),
-            rulingHash: bytes32(0),
-            settlementHash: bytes32(0)
+            disputeClaimHash: bytes32(uint256(0x4444444444444444444444444444444444444444444444444444444444444444)),
+            disputeEvidenceHash: bytes32(uint256(0x5555555555555555555555555555555555555555555555555555555555555555)),
+            rulingHash: bytes32(uint256(0x6666666666666666666666666666666666666666666666666666666666666666)),
+            settlementHash: bytes32(uint256(0x7777777777777777777777777777777777777777777777777777777777777777))
         });
     }
 }

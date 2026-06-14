@@ -74,8 +74,12 @@ describe("hashSettlementReceipt", () => {
         resultHash: `0x${"22".repeat(32)}`,
         evidenceHash: `0x${"33".repeat(32)}`,
         timestamp: 1_700_000_000,
+        disputeClaimHash: `0x${"44".repeat(32)}`,
+        disputeEvidenceHash: `0x${"55".repeat(32)}`,
+        rulingHash: `0x${"66".repeat(32)}`,
+        settlementHash: `0x${"77".repeat(32)}`,
       }),
-    ).toBe("0x5e5502a68d2ba692248b8a6b38c39e40c4a280e5f6f949815358f2ad68f3c544");
+    ).toBe("0x7be40f2c7a68c761ec9852ad03cefbfaf162f9c776b2e751a17aaee0f376d737");
   });
 });
 
