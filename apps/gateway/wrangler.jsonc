@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pharos-x402-gateway",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-06-13",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "vars": {
+    "PHAROS_CHAIN_ID": "688689",
+    "PHAROS_RPC_URL": "https://atlantic.dplabs-internal.com",
+    "RELEASE2_DEPLOYMENT_BLOCK": "24131191",
+    "AGENT_REGISTRY_ADDRESS": "0xc20bd980139688894736d74d0E35975C8D6ae76E",
+    "REPUTATION_REGISTRY_ADDRESS": "0x7Fc3dB3E5D8dcB70281a6C6f4Fb885Bf462BfBAB",
+    "JOB_MANAGER_ADDRESS": "0x1111111111111111111111111111111111111111",
+    "MULTISIG_DISPUTE_ADDRESS": "0x2222222222222222222222222222222222222222",
+    "SUPABASE_URL": "https://ayaafoyurgzwekkdkkxw.supabase.co",
+    "WALRUS_AGGREGATOR_URL": "https://aggregator.walrus-testnet.walrus.space",
+    "WALRUS_PUBLISHER_URL": "https://publisher.walrus-testnet.walrus.space",
+    "INDEXER_MAX_BLOCKS": "500"
+  }
+}

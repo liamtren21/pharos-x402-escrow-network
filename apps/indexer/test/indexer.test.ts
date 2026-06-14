@@ -16,6 +16,7 @@ const event = (overrides: Partial<ChainEvent> = {}): ChainEvent => ({
   blockHash: "0x101",
   parentHash: "0x100",
   transactionHash: "0xaaa",
+  transactionIndex: 0,
   logIndex: 0,
   payload: { jobId: "0xjob", nextState: 1 },
   ...overrides,
@@ -30,6 +31,7 @@ describe("replayable indexer core", () => {
     const first = event();
     const second = event({
       transactionHash: "0xbbb",
+      transactionIndex: 1,
       logIndex: 1,
       kind: "ReceiptRecorded",
       payload: { jobId: "0xjob", receiptHash: "0xreceipt" },
@@ -95,6 +97,7 @@ describe("replayable indexer core", () => {
         blockHash: "0x105",
         parentHash: "0x104",
         transactionHash: timedOutTx,
+        transactionIndex: 3,
         logIndex: 0,
         payload: {
           jobId: disputeJob,
@@ -107,6 +110,7 @@ describe("replayable indexer core", () => {
         blockHash: "0x103",
         parentHash: "0x102",
         transactionHash: rulingTx,
+        transactionIndex: 2,
         logIndex: 1,
         payload: {
           jobId: disputeJob,
@@ -123,6 +127,7 @@ describe("replayable indexer core", () => {
         blockHash: "0x102",
         parentHash: "0x101",
         transactionHash: evidenceTx,
+        transactionIndex: 1,
         logIndex: 0,
         payload: {
           jobId: disputeJob,
@@ -137,6 +142,7 @@ describe("replayable indexer core", () => {
         blockHash: "0x101",
         parentHash: "0x100",
         transactionHash: disputeTx,
+        transactionIndex: 0,
         logIndex: 0,
         payload: {
           jobId: disputeJob,
@@ -226,6 +232,85 @@ describe("replayable indexer core", () => {
     expect(commands[4].value).not.toHaveProperty("claim_hash");
   });
 
+  it("orders same-block dispute events by transaction index instead of lexical hash", () => {
+    const disputeJob = `0x${"cc".repeat(32)}` as const;
+    const commands = projectEvents([
+      {
+        kind: "DisputeEvidenceAdded",
+        blockNumber: 300n,
+        blockHash: "0x300",
+        parentHash: "0x2ff",
+        transactionHash: `0x${"00".repeat(32)}`,
+        transactionIndex: 2,
+        logIndex: 0,
+        payload: {
+          jobId: disputeJob,
+          submittedBy: `0x${"77".repeat(20)}`,
+          evidenceHash: `0x${"88".repeat(32)}`,
+          evidenceURI: "ipfs://evidence-after",
+        },
+      } as ChainEvent,
+      {
+        kind: "DisputeOpened",
+        blockNumber: 300n,
+        blockHash: "0x300",
+        parentHash: "0x2ff",
+        transactionHash: `0x${"ff".repeat(32)}`,
+        transactionIndex: 1,
+        logIndex: 0,
+        payload: {
+          jobId: disputeJob,
+          openedBy: `0x${"99".repeat(20)}`,
+          claimHash: `0x${"01".repeat(32)}`,
+          evidenceHash: `0x${"02".repeat(32)}`,
+          evidenceURI: "ipfs://evidence-open",
+          resolutionDeadline: 7200n,
+        },
+      } as ChainEvent,
+      {
+        kind: "DisputeTimedOut",
+        blockNumber: 300n,
+        blockHash: "0x300",
+        parentHash: "0x2ff",
+        transactionHash: `0x${"11".repeat(32)}`,
+        transactionIndex: 3,
+        logIndex: 0,
+        payload: {
+          jobId: disputeJob,
+          settlementHash: `0x${"55".repeat(32)}`,
+        },
+      } as ChainEvent,
+    ]);
+
+    expect(commands[0]).toMatchObject({
+      table: "disputes",
+      operation: "upsert",
+      value: expect.objectContaining({
+        status: "open",
+      }),
+    });
+    expect(commands[1]).toMatchObject({
+      table: "dispute_evidence",
+      operation: "upsert",
+    });
+    expect(commands[2]).toMatchObject({
+      table: "disputes",
+      operation: "update",
+      value: expect.objectContaining({
+        evidence_hash: `0x${"88".repeat(32)}`,
+        evidence_uri: "ipfs://evidence-after",
+      }),
+    });
+    expect(commands[3]).toMatchObject({
+      table: "disputes",
+      operation: "update",
+      value: expect.objectContaining({
+        settlement_hash: `0x${"55".repeat(32)}`,
+        status: "timed_out",
+      }),
+    });
+  });
+
   it("projects a resolved dispute without rewriting the opening fields", () => {
     const disputeJob = `0x${"bb".repeat(32)}` as const;
     const disputeTx = `0x${"12".repeat(32)}` as const;
@@ -238,6 +323,7 @@ describe("replayable indexer core", () => {
         blockHash: "0x202",
         parentHash: "0x201",
         transactionHash: resolvedTx,
+        transactionIndex: 1,
         logIndex: 0,
         payload: {
           jobId: disputeJob,
@@ -251,6 +337,7 @@ describe("replayable indexer core", () => {
         blockHash: "0x201",
         parentHash: "0x200",
         transactionHash: disputeTx,
+        transactionIndex: 0,
         logIndex: 0,
         payload: {
           jobId: disputeJob,

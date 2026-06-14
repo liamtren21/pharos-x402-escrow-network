@@ -19,6 +19,7 @@ export interface ChainEvent {
   blockHash: `0x${string}`;
   parentHash: `0x${string}`;
   transactionHash: `0x${string}`;
+  transactionIndex: number;
   logIndex: number;
   payload: Record<string, unknown>;
 }

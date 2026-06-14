@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { encodeAbiParameters, encodeEventTopics, parseAbiItem } from "viem";
 
 import type { Env } from "../src/env.js";
+import { scheduledIndex } from "../src/indexer.js";
 import { createRouter } from "../src/router.js";
 import type { ChallengeStore, StoredChallenge } from "../src/x402.js";
 
@@ -23,14 +25,26 @@ class MemoryStore implements ChallengeStore {
 const env = {
   PHAROS_CHAIN_ID: "688689",
   PHAROS_RPC_URL: "https://rpc.example",
+  RELEASE2_DEPLOYMENT_BLOCK: "100",
+  AGENT_REGISTRY_ADDRESS: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  REPUTATION_REGISTRY_ADDRESS: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  JOB_MANAGER_ADDRESS: "0x1111111111111111111111111111111111111111",
+  MULTISIG_DISPUTE_ADDRESS: "0x2222222222222222222222222222222222222222",
   SUPABASE_URL: "https://supabase.example",
   SUPABASE_SERVICE_ROLE_KEY: "test-only",
+  INDEXER_ADMIN_TOKEN: "test-token",
   WALRUS_AGGREGATOR_URL: "https://aggregator.example",
   WALRUS_PUBLISHER_URL: "https://publisher.example",
   INDEXER_MAX_BLOCKS: "100",
 } satisfies Env;
 const termsHash = `0x${"11".repeat(32)}` as const;
 const disputeJob = `0x${"aa".repeat(32)}` as const;
+const disputeOpenedAbi = parseAbiItem(
+  "event DisputeOpened(bytes32 indexed jobId,address indexed openedBy,bytes32 indexed claimHash,bytes32 evidenceHash,string evidenceURI,uint64 resolutionDeadline)",
+);
+const rulingSubmittedAbi = parseAbiItem(
+  "event RulingSubmitted(bytes32 indexed jobId,bytes32 indexed rulingHash,uint16 clientAwardBps,uint16 workerAwardBps,uint16 clientBondSlashBps,uint16 workerBondSlashBps)",
+);
 
 describe("Release 2 gateway", () => {
   afterEach(() => vi.restoreAllMocks());
@@ -326,5 +340,150 @@ describe("Release 2 gateway", () => {
       env,
     );
     expect(failure.status).toBe(503);
+  });
+
+  it("scheduled indexing scans release 3A addresses and projects dispute events", async () => {
+    const openedArgs = {
+      jobId: disputeJob,
+      openedBy: `0x${"33".repeat(20)}`,
+      claimHash: `0x${"44".repeat(32)}`,
+      evidenceHash: `0x${"55".repeat(32)}`,
+      evidenceURI: "ipfs://opened",
+      resolutionDeadline: 7200n,
+    } as const;
+    const rulingArgs = {
+      jobId: disputeJob,
+      rulingHash: `0x${"66".repeat(32)}`,
+      clientAwardBps: 6000,
+      workerAwardBps: 4000,
+      clientBondSlashBps: 1000,
+      workerBondSlashBps: 2000,
+    } as const;
+    const openedTopics = encodeEventTopics({
+      abi: [disputeOpenedAbi],
+      eventName: "DisputeOpened",
+      args: openedArgs,
+    }) as [`0x${string}`, ...`0x${string}`[]];
+    const rulingTopics = encodeEventTopics({
+      abi: [rulingSubmittedAbi],
+      eventName: "RulingSubmitted",
+      args: rulingArgs,
+    }) as [`0x${string}`, ...`0x${string}`[]];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const requestUrl = input instanceof URL ? input : new URL(String(input));
+      if (requestUrl.origin === env.SUPABASE_URL) {
+        if (requestUrl.pathname.endsWith("/indexer_checkpoints")) {
+          return Response.json([
+            {
+              indexer_name: "release2",
+              deployment_block: 100,
+              next_block: 101,
+              last_block_hash: null,
+            },
+          ]);
+        }
+        if (requestUrl.pathname.endsWith("/disputes")) {
+          return new Response("ok", { status: 201 });
+        }
+        if (requestUrl.pathname.endsWith("/dispute_rulings")) {
+          return new Response("ok", { status: 201 });
+        }
+        if (requestUrl.pathname.endsWith("/indexed_blocks")) {
+          return new Response("ok", { status: 201 });
+        }
+        throw new Error(`Unexpected supabase request: ${requestUrl.pathname}`);
+      }
+
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (body.method === "eth_blockNumber") {
+        return Response.json({ jsonrpc: "2.0", id: 1, result: "0x120" });
+      }
+      if (body.method === "eth_getLogs") {
+        expect(body.params[0].address).toEqual([
+          env.AGENT_REGISTRY_ADDRESS,
+          env.REPUTATION_REGISTRY_ADDRESS,
+          env.JOB_MANAGER_ADDRESS,
+          env.MULTISIG_DISPUTE_ADDRESS,
+        ]);
+        expect(body.params[0].fromBlock).toBe("0x65");
+        expect(body.params[0].toBlock).toBe("0xc8");
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: [
+            {
+              address: env.MULTISIG_DISPUTE_ADDRESS,
+              blockNumber: "0x66",
+              transactionHash: `0x${"bb".repeat(32)}`,
+              transactionIndex: "0x2",
+              logIndex: "0x0",
+              data: encodeAbiParameters(
+                [
+                  { type: "uint16" },
+                  { type: "uint16" },
+                  { type: "uint16" },
+                  { type: "uint16" },
+                ],
+                [
+                  rulingArgs.clientAwardBps,
+                  rulingArgs.workerAwardBps,
+                  rulingArgs.clientBondSlashBps,
+                  rulingArgs.workerBondSlashBps,
+                ],
+              ),
+              topics: rulingTopics,
+            },
+            {
+              address: env.JOB_MANAGER_ADDRESS,
+              blockNumber: "0x66",
+              transactionHash: `0x${"aa".repeat(32)}`,
+              transactionIndex: "0x1",
+              logIndex: "0x0",
+              data: encodeAbiParameters(
+                [
+                  { type: "bytes32" },
+                  { type: "string" },
+                  { type: "uint64" },
+                ],
+                [openedArgs.evidenceHash, openedArgs.evidenceURI, openedArgs.resolutionDeadline],
+              ),
+              topics: openedTopics,
+            },
+          ],
+        });
+      }
+      if (body.method === "eth_getBlockByNumber") {
+        expect(body.params[0]).toBe("0xc8");
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            hash: "0xblock120",
+            parentHash: "0xblock11f",
+          },
+        });
+      }
+      throw new Error(`Unexpected rpc method: ${body.method}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await scheduledIndex(env);
+
+    const callPaths = fetchMock.mock.calls.map(([input]) => String(input));
+    const disputeIndex = callPaths.findIndex((value) =>
+      value.includes("/rest/v1/disputes?on_conflict=job_id"),
+    );
+    const rulingIndex = callPaths.findIndex((value) =>
+      value.includes("/rest/v1/dispute_rulings?on_conflict=job_id"),
+    );
+    expect(disputeIndex).toBeGreaterThan(-1);
+    expect(rulingIndex).toBeGreaterThan(-1);
+    expect(disputeIndex).toBeLessThan(rulingIndex);
+    expect(
+      callPaths.filter((value) => value.includes("/rest/v1/indexer_checkpoints?on_conflict=indexer_name")),
+    ).toHaveLength(1);
+    expect(
+      callPaths.filter((value) => value.includes("/rest/v1/indexed_blocks?on_conflict=block_number")),
+    ).toHaveLength(1);
   });
 });

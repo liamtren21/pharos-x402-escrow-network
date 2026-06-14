@@ -49,6 +49,7 @@ interface RpcLog {
   address: `0x${string}`;
   blockNumber: `0x${string}`;
   transactionHash: `0x${string}`;
+  transactionIndex?: `0x${string}`;
   logIndex: `0x${string}`;
   data: `0x${string}`;
   topics: [`0x${string}`, ...`0x${string}`[]];
@@ -103,6 +104,27 @@ const upsert = (env: Env, table: string, value: unknown, schema = "public") =>
   );
 
 const disputeEventId = (log: RpcLog) => `${log.transactionHash}:${Number(BigInt(log.logIndex))}`;
+
+const requireTransactionIndex = (log: RpcLog): number => {
+  if (log.transactionIndex === undefined || log.transactionIndex === null) {
+    throw new Error(
+      `RPC log ${log.transactionHash}:${log.logIndex} missing transactionIndex; cannot preserve chain order`,
+    );
+  }
+  return Number(BigInt(log.transactionIndex));
+};
+
+const compareLogs = (left: RpcLog, right: RpcLog): number => {
+  const leftBlock = Number(BigInt(left.blockNumber));
+  const rightBlock = Number(BigInt(right.blockNumber));
+  if (leftBlock !== rightBlock) return leftBlock - rightBlock;
+  const leftTransactionIndex = requireTransactionIndex(left);
+  const rightTransactionIndex = requireTransactionIndex(right);
+  if (leftTransactionIndex !== rightTransactionIndex) {
+    return leftTransactionIndex - rightTransactionIndex;
+  }
+  return Number(BigInt(left.logIndex)) - Number(BigInt(right.logIndex));
+};
 
 const patchDispute = (env: Env, jobId: string, value: Record<string, unknown>) =>
   rest(
@@ -344,11 +366,17 @@ export async function scheduledIndex(env: Env): Promise<void> {
   const toBlock = Math.min(head, fromBlock + Number(env.INDEXER_MAX_BLOCKS) - 1);
   const logs = await rpc<RpcLog[]>(env, "eth_getLogs", [
     {
-      address: [env.AGENT_REGISTRY_ADDRESS, env.REPUTATION_REGISTRY_ADDRESS],
+      address: [
+        env.AGENT_REGISTRY_ADDRESS,
+        env.REPUTATION_REGISTRY_ADDRESS,
+        env.JOB_MANAGER_ADDRESS,
+        env.MULTISIG_DISPUTE_ADDRESS,
+      ],
       fromBlock: `0x${fromBlock.toString(16)}`,
       toBlock: `0x${toBlock.toString(16)}`,
     },
   ]);
+  logs.sort(compareLogs);
   for (const log of logs) await projectLog(env, log);
 
   const block = await rpc<{ hash: string; parentHash: string }>(env, "eth_getBlockByNumber", [
