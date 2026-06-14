@@ -149,6 +149,26 @@ contract DisputesTest is Test {
         assertEq(dispute.evidenceURI, workerURI);
     }
 
+    function test_EvidenceAllowedAtResolutionDeadlineButRejectedAfter() public {
+        bytes32 jobId = _openVerifiedDispute();
+        uint64 resolutionDeadline = manager.getDispute(jobId).resolutionDeadline;
+
+        vm.warp(resolutionDeadline);
+        vm.prank(CLIENT);
+        manager.addDisputeEvidence(
+            jobId, keccak256("deadline-evidence"), "walrus://blob/deadline"
+        );
+
+        vm.warp(uint256(resolutionDeadline) + 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolErrors.DeadlinePassed.selector, resolutionDeadline)
+        );
+        vm.prank(WORKER);
+        manager.addDisputeEvidence(
+            jobId, keccak256("late-evidence"), "walrus://blob/late"
+        );
+    }
+
     function test_ThirdPartyCannotOpenOrAddEvidence() public {
         bytes32 jobId = _verifiedJob(true);
         vm.expectRevert(abi.encodeWithSelector(ProtocolErrors.Unauthorized.selector, THIRD_PARTY));

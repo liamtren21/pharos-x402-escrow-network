@@ -39,6 +39,7 @@ contract JobManager is ReentrancyGuard, EIP712 {
     mapping(bytes32 jobId => bytes32 resultHash) public resultHashes;
     mapping(bytes32 jobId => bytes32 evidenceHash) public evidenceHashes;
     mapping(bytes32 jobId => uint256 verifiedAt) public verifiedAt;
+    // Anchors the party-opened dispute window after verifier rejection.
     mapping(bytes32 jobId => uint256 timestamp) public rejectedAt;
     mapping(bytes32 jobId => bool accepted) public assignmentAccepted;
     mapping(address client => uint256 nonce) public createJobNonce;
@@ -293,6 +294,9 @@ contract JobManager is ReentrancyGuard, EIP712 {
         }
         if (dispute.resolved) {
             revert ProtocolErrors.DisputeAlreadyResolved(jobId);
+        }
+        if (block.timestamp > dispute.resolutionDeadline) {
+            revert ProtocolErrors.DeadlinePassed(dispute.resolutionDeadline);
         }
         if (evidenceHash == bytes32(0) || bytes(evidenceURI).length == 0) {
             revert ProtocolErrors.InvalidEvidence();

@@ -161,8 +161,8 @@ contract JobLifecycleTest is Test {
         vm.expectPartialRevert(ProtocolErrors.InvalidNonce.selector);
         manager.createJob(terms, CLIENT, 0, deadline, signature);
 
-        uint64 expiredDeadline = uint64(block.timestamp);
-        vm.warp(block.timestamp + 1);
+        uint64 expiredDeadline = deadline;
+        vm.warp(uint256(expiredDeadline) + 1);
         vm.expectPartialRevert(ProtocolErrors.DeadlinePassed.selector);
         manager.createJob(terms, CLIENT, 1, expiredDeadline, "");
     }
@@ -209,7 +209,7 @@ contract JobLifecycleTest is Test {
         bytes32 expiredAcceptanceJob = _createAndAssign();
         vm.prank(CLIENT);
         manager.fundJob(expiredAcceptanceJob);
-        vm.warp(block.timestamp + 2 days);
+        vm.warp(uint256(registry.getJob(expiredAcceptanceJob).terms.workDeadline) + 1);
 
         vm.expectPartialRevert(ProtocolErrors.DeadlinePassed.selector);
         vm.prank(WORKER);
@@ -221,7 +221,7 @@ contract JobLifecycleTest is Test {
         manager.fundJob(expiredStartJob);
         vm.prank(WORKER);
         manager.acceptAssignment(expiredStartJob);
-        vm.warp(block.timestamp + 2 days);
+        vm.warp(uint256(registry.getJob(expiredStartJob).terms.workDeadline) + 1);
 
         vm.expectPartialRevert(ProtocolErrors.DeadlinePassed.selector);
         vm.prank(WORKER);
