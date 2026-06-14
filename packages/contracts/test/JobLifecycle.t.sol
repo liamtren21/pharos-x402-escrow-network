@@ -45,6 +45,20 @@ contract WrongTypeModule {
     }
 }
 
+contract LegacyRuleOnlyDisputeModule {
+    function moduleType() external pure returns (bytes32) {
+        return keccak256("PHAROS_DISPUTE_DESIGNATED");
+    }
+
+    function moduleVersion() external pure returns (uint32) {
+        return 1;
+    }
+
+    function rule(bytes32) external pure returns (bytes32) {
+        return keccak256("legacy-rule");
+    }
+}
+
 contract JobLifecycleTest is Test {
     uint256 internal constant CLIENT_KEY = 0xA11CE;
     address internal constant WORKER = address(0x3000);
@@ -316,6 +330,18 @@ contract JobLifecycleTest is Test {
         invalid = modules;
         invalid.bond = address(new FlatBond(100, 100));
         vm.expectRevert(ProtocolErrors.InvalidValue.selector);
+        vm.prank(CLIENT);
+        manager.assignDirect(jobId, WORKER, invalid);
+    }
+
+    function test_AssignmentRejectsLegacyRuleOnlyDisputeModule() public {
+        bytes32 jobId = _createJob();
+        JobTypes.ModuleSet memory invalid = modules;
+        invalid.dispute = address(new LegacyRuleOnlyDisputeModule());
+
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolErrors.InvalidModule.selector, invalid.dispute)
+        );
         vm.prank(CLIENT);
         manager.assignDirect(jobId, WORKER, invalid);
     }

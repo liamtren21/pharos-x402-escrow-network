@@ -4,12 +4,14 @@ pragma solidity ^0.8.28;
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
 import {EscrowVault} from "./EscrowVault.sol";
 import {JobRegistry} from "./JobRegistry.sol";
 import {ReceiptRegistry} from "./ReceiptRegistry.sol";
 import {IAssignmentModule} from "../interfaces/IAssignmentModule.sol";
 import {IBondModule} from "../interfaces/IBondModule.sol";
+import {IDisputeModule} from "../interfaces/IDisputeModule.sol";
 import {IFeeModule} from "../interfaces/IFeeModule.sol";
 import {IPaymentModule} from "../interfaces/IPaymentModule.sol";
 import {IProtocolModule} from "../interfaces/IProtocolModule.sol";
@@ -29,6 +31,7 @@ contract JobManager is ReentrancyGuard, EIP712 {
     bytes32 public constant BOND_TYPE = keccak256("PHAROS_BOND_FLAT");
     bytes32 public constant FEE_TYPE = keccak256("PHAROS_FEE_FLAT");
     uint32 public constant SUPPORTED_MODULE_VERSION = 1;
+    uint256 private constant BPS_DENOMINATOR = 10_000;
 
     JobRegistry public immutable registry;
     EscrowVault public immutable vault;
@@ -58,6 +61,10 @@ contract JobManager is ReentrancyGuard, EIP712 {
         bytes32 indexed evidenceHash,
         string evidenceURI
     );
+    event DisputeResolved(
+        bytes32 indexed jobId, bytes32 indexed rulingHash, bytes32 indexed settlementHash
+    );
+    event DisputeTimedOut(bytes32 indexed jobId, bytes32 indexed settlementHash);
 
     constructor(address treasury_) EIP712("Pharos x402 Escrow Network", "1") {
         if (treasury_ == address(0)) {
@@ -313,6 +320,138 @@ contract JobManager is ReentrancyGuard, EIP712 {
         _settle(jobId, job);
     }
 
+    function resolveDispute(bytes32 jobId) public nonReentrant {
+        JobTypes.Job memory job = registry.getJob(jobId);
+        _requireState(job, JobTypes.JobState.Disputed);
+        JobTypes.Dispute storage dispute = disputes[jobId];
+        if (dispute.openedBy == address(0)) {
+            revert ProtocolErrors.UnknownDispute(jobId);
+        }
+        if (dispute.resolved) {
+            revert ProtocolErrors.DisputeAlreadyResolved(jobId);
+        }
+        if (block.timestamp > dispute.resolutionDeadline) {
+            revert ProtocolErrors.ResolutionWindowExpired(dispute.resolutionDeadline);
+        }
+
+        (JobTypes.DisputeRuling memory ruling, bool exists) =
+            IDisputeModule(job.modules.dispute).getRuling(jobId);
+        if (!exists) {
+            revert ProtocolErrors.MissingRuling(jobId);
+        }
+        uint256 awardBps = uint256(ruling.clientAwardBps) + uint256(ruling.workerAwardBps);
+        if (awardBps != BPS_DENOMINATOR) {
+            revert ProtocolErrors.InvalidBps(awardBps);
+        }
+        if (ruling.clientBondSlashBps > BPS_DENOMINATOR) {
+            revert ProtocolErrors.InvalidBps(ruling.clientBondSlashBps);
+        }
+        if (ruling.workerBondSlashBps > BPS_DENOMINATOR) {
+            revert ProtocolErrors.InvalidBps(ruling.workerBondSlashBps);
+        }
+        if (ruling.rulingHash == bytes32(0)) {
+            revert ProtocolErrors.InvalidRuling(jobId);
+        }
+
+        JobTypes.LockedBalance memory locked = vault.balanceOfJob(jobId);
+        uint256 clientPayment =
+            Math.mulDiv(locked.paymentAmount, ruling.clientAwardBps, BPS_DENOMINATOR);
+        uint256 workerPaymentGross = locked.paymentAmount - clientPayment;
+        uint256 clientBondSlash =
+            Math.mulDiv(locked.clientBond, ruling.clientBondSlashBps, BPS_DENOMINATOR);
+        uint256 workerBondSlash =
+            Math.mulDiv(locked.workerBond, ruling.workerBondSlashBps, BPS_DENOMINATOR);
+        uint256 fee = IFeeModule(job.modules.fee).quoteFee(workerPaymentGross, false);
+        if (fee > workerPaymentGross) {
+            revert ProtocolErrors.InvalidAllocation(jobId);
+        }
+
+        JobTypes.Settlement memory settlement = JobTypes.Settlement({
+            workerRecipient: job.worker,
+            workerPayment: workerPaymentGross - fee + clientBondSlash,
+            clientRecipient: job.client,
+            clientRefund: clientPayment + locked.clientBond - clientBondSlash + workerBondSlash,
+            workerBondRecipient: job.worker,
+            workerBondRefund: locked.workerBond - workerBondSlash,
+            treasury: treasury,
+            treasuryFee: fee
+        });
+        bytes32 settlementHash = keccak256(abi.encode(settlement));
+
+        dispute.resolved = true;
+        vault.settle(jobId, settlement);
+        registry.setState(jobId, JobTypes.JobState.Settled);
+        emit DisputeResolved(jobId, ruling.rulingHash, settlementHash);
+        _recordReceipt(
+            jobId,
+            job,
+            JobTypes.JobState.Settled,
+            fee,
+            dispute.claimHash,
+            dispute.evidenceHash,
+            ruling.rulingHash,
+            settlementHash
+        );
+    }
+
+    function timeoutDispute(bytes32 jobId) public nonReentrant {
+        JobTypes.Job memory job = registry.getJob(jobId);
+        _requireState(job, JobTypes.JobState.Disputed);
+        JobTypes.Dispute storage dispute = disputes[jobId];
+        bytes32 claimHash;
+        bytes32 disputeEvidenceHash;
+
+        if (dispute.openedBy != address(0)) {
+            if (dispute.resolved) {
+                revert ProtocolErrors.DisputeAlreadyResolved(jobId);
+            }
+            uint256 resolutionDeadline = dispute.resolutionDeadline;
+            if (block.timestamp <= resolutionDeadline) {
+                revert ProtocolErrors.DeadlineNotReached(resolutionDeadline + 1);
+            }
+            dispute.resolved = true;
+            claimHash = dispute.claimHash;
+            disputeEvidenceHash = dispute.evidenceHash;
+        } else {
+            uint256 rejectionTimestamp = rejectedAt[jobId];
+            if (rejectionTimestamp == 0) {
+                revert ProtocolErrors.UnknownDispute(jobId);
+            }
+            uint256 openingDeadline =
+                rejectionTimestamp + job.terms.challengeDeadlineSeconds;
+            if (block.timestamp <= openingDeadline) {
+                revert ProtocolErrors.DeadlineNotReached(openingDeadline + 1);
+            }
+        }
+
+        JobTypes.LockedBalance memory locked = vault.balanceOfJob(jobId);
+        JobTypes.Settlement memory settlement = JobTypes.Settlement({
+            workerRecipient: job.worker,
+            workerPayment: 0,
+            clientRecipient: job.client,
+            clientRefund: locked.paymentAmount + locked.clientBond,
+            workerBondRecipient: job.worker,
+            workerBondRefund: locked.workerBond,
+            treasury: address(0),
+            treasuryFee: 0
+        });
+        bytes32 settlementHash = keccak256(abi.encode(settlement));
+
+        vault.refund(jobId, job.client);
+        registry.setState(jobId, JobTypes.JobState.Refunded);
+        emit DisputeTimedOut(jobId, settlementHash);
+        _recordReceipt(
+            jobId,
+            job,
+            JobTypes.JobState.Refunded,
+            0,
+            claimHash,
+            disputeEvidenceHash,
+            bytes32(0),
+            settlementHash
+        );
+    }
+
     function settleAfterChallengeWindow(bytes32 jobId) external nonReentrant {
         JobTypes.Job memory job = registry.getJob(jobId);
         _requireState(job, JobTypes.JobState.Verifying);
@@ -333,7 +472,16 @@ contract JobManager is ReentrancyGuard, EIP712 {
         }
         vault.refund(jobId, job.client);
         registry.setState(jobId, JobTypes.JobState.Refunded);
-        _recordReceipt(jobId, job, JobTypes.JobState.Refunded, 0);
+        _recordReceipt(
+            jobId,
+            job,
+            JobTypes.JobState.Refunded,
+            0,
+            bytes32(0),
+            bytes32(0),
+            bytes32(0),
+            bytes32(0)
+        );
     }
 
     function _settle(bytes32 jobId, JobTypes.Job memory job) private {
@@ -348,14 +496,27 @@ contract JobManager is ReentrancyGuard, EIP712 {
         settlement.treasuryFee += fee;
         vault.settle(jobId, settlement);
         registry.setState(jobId, JobTypes.JobState.Settled);
-        _recordReceipt(jobId, job, JobTypes.JobState.Settled, settlement.treasuryFee);
+        _recordReceipt(
+            jobId,
+            job,
+            JobTypes.JobState.Settled,
+            settlement.treasuryFee,
+            bytes32(0),
+            bytes32(0),
+            bytes32(0),
+            bytes32(0)
+        );
     }
 
     function _recordReceipt(
         bytes32 jobId,
         JobTypes.Job memory job,
         JobTypes.JobState terminalState,
-        uint256 treasuryFee
+        uint256 treasuryFee,
+        bytes32 disputeClaimHash,
+        bytes32 disputeEvidenceHash,
+        bytes32 rulingHash,
+        bytes32 settlementHash
     ) private {
         receipts.recordReceipt(
             jobId,
@@ -369,10 +530,10 @@ contract JobManager is ReentrancyGuard, EIP712 {
                 resultHash: resultHashes[jobId],
                 evidenceHash: evidenceHashes[jobId],
                 timestamp: uint64(block.timestamp),
-                disputeClaimHash: bytes32(0),
-                disputeEvidenceHash: bytes32(0),
-                rulingHash: bytes32(0),
-                settlementHash: bytes32(0)
+                disputeClaimHash: disputeClaimHash,
+                disputeEvidenceHash: disputeEvidenceHash,
+                rulingHash: rulingHash,
+                settlementHash: settlementHash
             })
         );
     }
@@ -382,6 +543,12 @@ contract JobManager is ReentrancyGuard, EIP712 {
         _validateModule(modules.payment, PAYMENT_TYPE);
         _validateModule(modules.verifier, VERIFIER_TYPE);
         _validateModule(modules.dispute, DISPUTE_TYPE);
+        try IDisputeModule(modules.dispute).getRuling(bytes32(0)) returns (
+            JobTypes.DisputeRuling memory, bool
+        ) {}
+        catch {
+            revert ProtocolErrors.InvalidModule(modules.dispute);
+        }
         _validateModule(modules.bond, BOND_TYPE);
         _validateModule(modules.fee, FEE_TYPE);
     }

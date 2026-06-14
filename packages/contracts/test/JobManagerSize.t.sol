@@ -16,6 +16,8 @@ contract JobManagerSizeTest is Test {
         bytes memory fullInitcode =
             bytes.concat(type(JobManager).creationCode, abi.encode(treasury));
 
+        emit log_named_uint("JobManager runtime bytes", address(manager).code.length);
+        emit log_named_uint("JobManager initcode bytes", fullInitcode.length);
         assertLe(address(manager).code.length, MAX_RUNTIME_BYTES);
         assertEq(fullInitcode.length, type(JobManager).creationCode.length + 32);
         assertLe(fullInitcode.length, MAX_INITCODE_BYTES);
