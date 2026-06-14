@@ -98,6 +98,154 @@ export const managerAbi = [
     ],
     outputs: [],
   },
+  {
+    type: "function",
+    name: "getDispute",
+    stateMutability: "view",
+    inputs: [{ name: "jobId", type: "bytes32" }],
+    outputs: [
+      {
+        name: "dispute",
+        type: "tuple",
+        components: [
+          { name: "openedBy", type: "address" },
+          { name: "openedAt", type: "uint64" },
+          { name: "resolutionDeadline", type: "uint64" },
+          { name: "claimHash", type: "bytes32" },
+          { name: "evidenceHash", type: "bytes32" },
+          { name: "evidenceURI", type: "string" },
+          { name: "resolved", type: "bool" },
+        ],
+      },
+    ],
+  },
+  {
+    type: "function",
+    name: "openDispute",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "jobId", type: "bytes32" },
+      { name: "claimHash", type: "bytes32" },
+      { name: "evidenceHash", type: "bytes32" },
+      { name: "evidenceURI", type: "string" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "addDisputeEvidence",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "jobId", type: "bytes32" },
+      { name: "evidenceHash", type: "bytes32" },
+      { name: "evidenceURI", type: "string" },
+    ],
+    outputs: [],
+  },
+  ...["resolveDispute", "timeoutDispute"].map((name) => ({
+    type: "function" as const,
+    name,
+    stateMutability: "nonpayable" as const,
+    inputs: [{ name: "jobId", type: "bytes32" }],
+    outputs: [],
+  })),
+  {
+    type: "event",
+    name: "DisputeOpened",
+    inputs: [
+      { name: "jobId", type: "bytes32", indexed: true },
+      { name: "openedBy", type: "address", indexed: true },
+      { name: "claimHash", type: "bytes32", indexed: true },
+      { name: "evidenceHash", type: "bytes32", indexed: false },
+      { name: "evidenceURI", type: "string", indexed: false },
+      { name: "resolutionDeadline", type: "uint64", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "DisputeEvidenceAdded",
+    inputs: [
+      { name: "jobId", type: "bytes32", indexed: true },
+      { name: "submittedBy", type: "address", indexed: true },
+      { name: "evidenceHash", type: "bytes32", indexed: true },
+      { name: "evidenceURI", type: "string", indexed: false },
+    ],
+  },
+  {
+    type: "event",
+    name: "DisputeResolved",
+    inputs: [
+      { name: "jobId", type: "bytes32", indexed: true },
+      { name: "rulingHash", type: "bytes32", indexed: true },
+      { name: "settlementHash", type: "bytes32", indexed: true },
+    ],
+  },
+  {
+    type: "event",
+    name: "DisputeTimedOut",
+    inputs: [
+      { name: "jobId", type: "bytes32", indexed: true },
+      { name: "settlementHash", type: "bytes32", indexed: true },
+    ],
+  },
+] as const;
+
+const disputeRulingComponents = [
+  { name: "clientAwardBps", type: "uint16" },
+  { name: "workerAwardBps", type: "uint16" },
+  { name: "clientBondSlashBps", type: "uint16" },
+  { name: "workerBondSlashBps", type: "uint16" },
+  { name: "rulingHash", type: "bytes32" },
+] as const;
+
+export const multisigDisputeAbi = [
+  {
+    type: "function",
+    name: "arbitrator",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "address" }],
+  },
+  {
+    type: "function",
+    name: "submitRuling",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "jobId", type: "bytes32" },
+      {
+        name: "ruling",
+        type: "tuple",
+        components: disputeRulingComponents,
+      },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "getRuling",
+    stateMutability: "view",
+    inputs: [{ name: "jobId", type: "bytes32" }],
+    outputs: [
+      {
+        name: "ruling",
+        type: "tuple",
+        components: disputeRulingComponents,
+      },
+      { name: "exists", type: "bool" },
+    ],
+  },
+  {
+    type: "event",
+    name: "RulingSubmitted",
+    inputs: [
+      { name: "jobId", type: "bytes32", indexed: true },
+      { name: "rulingHash", type: "bytes32", indexed: true },
+      { name: "clientAwardBps", type: "uint16", indexed: false },
+      { name: "workerAwardBps", type: "uint16", indexed: false },
+      { name: "clientBondSlashBps", type: "uint16", indexed: false },
+      { name: "workerBondSlashBps", type: "uint16", indexed: false },
+    ],
+  },
 ] as const;
 
 export const registryAbi = [
