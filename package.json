@@ -15,6 +15,7 @@
     "deploy:local": "hardhat --config packages/contracts/hardhat.config.ts ignition deploy packages/contracts/ignition/modules/ProtocolCore.ts --parameters packages/contracts/ignition/parameters/local.json",
     "deploy:atlantic": "tsx scripts/deploy-atlantic.ts",
     "deploy:release3a:atlantic": "tsx scripts/deploy-release3a-atlantic.ts",
+    "acceptance:release3a:atlantic": "tsx scripts/acceptance-release3a-atlantic.ts",
     "check:atlantic": "tsx scripts/check-atlantic.ts",
     "check:release3a:atlantic": "tsx scripts/check-release3a-atlantic.ts",
     "bootstrap:atlantic": "tsx scripts/bootstrap-atlantic.ts",
