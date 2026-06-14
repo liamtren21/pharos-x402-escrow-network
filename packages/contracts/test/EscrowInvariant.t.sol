@@ -16,6 +16,8 @@ import {StaticContentVerifier} from "../contracts/modules/StaticContentVerifier.
 import {MockERC20} from "../contracts/mocks/MockERC20.sol";
 
 contract InvariantDisputeModule is IDisputeModule {
+    mapping(bytes32 jobId => JobTypes.DisputeRuling ruling) private rulings;
+
     function moduleType() external pure returns (bytes32) {
         return keccak256("PHAROS_DISPUTE_DESIGNATED");
     }
@@ -24,13 +26,17 @@ contract InvariantDisputeModule is IDisputeModule {
         return 1;
     }
 
-    function getRuling(bytes32)
+    function setRuling(bytes32 jobId, JobTypes.DisputeRuling calldata ruling) external {
+        rulings[jobId] = ruling;
+    }
+
+    function getRuling(bytes32 jobId)
         external
-        pure
+        view
         returns (JobTypes.DisputeRuling memory ruling, bool exists)
     {
-        ruling = JobTypes.DisputeRuling(0, 0, 0, 0, bytes32(0));
-        exists = false;
+        ruling = rulings[jobId];
+        exists = ruling.rulingHash != bytes32(0);
     }
 }
 
@@ -47,7 +53,10 @@ contract EscrowInvariantTest is Test {
     MockERC20 internal token;
     bytes32 internal openJobId;
     bytes32 internal terminalJobId;
+    bytes32 internal disputeTerminalJobId;
+    bytes32 internal disputeReceiptHash;
     JobTypes.ModuleSet internal frozenModules;
+    InvariantDisputeModule internal disputeModule;
 
     function setUp() public {
         CLIENT = vm.addr(CLIENT_KEY);
@@ -55,15 +64,16 @@ contract EscrowInvariantTest is Test {
         registry = manager.registry();
         vault = manager.vault();
         token = new MockERC20();
+        disputeModule = new InvariantDisputeModule();
         frozenModules = JobTypes.ModuleSet({
             assignment: address(new DirectHireAssignment(WORKER)),
             payment: address(new FixedPayment()),
             verifier: address(new StaticContentVerifier(RESULT_HASH)),
-            dispute: address(new InvariantDisputeModule()),
+            dispute: address(disputeModule),
             bond: address(new FlatBond(500, 250)),
             fee: address(new FlatFee())
         });
-        token.mint(CLIENT, 2_100 ether);
+        token.mint(CLIENT, 3_150 ether);
         token.mint(WORKER, 50 ether);
         vm.prank(CLIENT);
         token.approve(address(vault), type(uint256).max);
@@ -82,6 +92,28 @@ contract EscrowInvariantTest is Test {
         vm.prank(CLIENT);
         manager.acceptResult(terminalJobId);
 
+        disputeTerminalJobId = _createAssignFund();
+        vm.prank(WORKER);
+        manager.acceptAssignment(disputeTerminalJobId);
+        vm.prank(WORKER);
+        manager.startWork(disputeTerminalJobId);
+        vm.prank(WORKER);
+        manager.submitResult(disputeTerminalJobId, RESULT_HASH, hex"1234");
+        manager.verifyResult(disputeTerminalJobId);
+        vm.prank(CLIENT);
+        manager.openDispute(
+            disputeTerminalJobId,
+            keccak256("claim"),
+            keccak256("evidence"),
+            "walrus://invariant-evidence"
+        );
+        disputeModule.setRuling(
+            disputeTerminalJobId,
+            JobTypes.DisputeRuling(5_000, 5_000, 1_000, 2_000, keccak256("ruling"))
+        );
+        manager.resolveDispute(disputeTerminalJobId);
+        disputeReceiptHash = manager.receipts().receiptHash(disputeTerminalJobId);
+
         targetContract(address(manager));
     }
 
@@ -99,6 +131,21 @@ contract EscrowInvariantTest is Test {
 
     function invariant_ModuleAddressesRemainFrozenAfterAssignment() public view {
         JobTypes.Job memory job = registry.getJob(openJobId);
+        assertTrue(job.modulesFrozen);
+        assertEq(job.modules.assignment, frozenModules.assignment);
+        assertEq(job.modules.payment, frozenModules.payment);
+        assertEq(job.modules.verifier, frozenModules.verifier);
+        assertEq(job.modules.dispute, frozenModules.dispute);
+        assertEq(job.modules.bond, frozenModules.bond);
+        assertEq(job.modules.fee, frozenModules.fee);
+    }
+
+    function invariant_DisputeFinalizationAndReceiptCannotRepeat() public view {
+        JobTypes.Job memory job = registry.getJob(disputeTerminalJobId);
+        assertEq(uint256(job.state), uint256(JobTypes.JobState.Settled));
+        assertTrue(manager.getDispute(disputeTerminalJobId).resolved);
+        assertTrue(vault.isFinalized(disputeTerminalJobId));
+        assertEq(manager.receipts().receiptHash(disputeTerminalJobId), disputeReceiptHash);
         assertTrue(job.modulesFrozen);
         assertEq(job.modules.assignment, frozenModules.assignment);
         assertEq(job.modules.payment, frozenModules.payment);

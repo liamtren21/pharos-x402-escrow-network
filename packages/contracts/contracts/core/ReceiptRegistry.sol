@@ -40,6 +40,7 @@ contract ReceiptRegistry {
                         && receipt.terminalState != JobTypes.JobState.Refunded
                         && receipt.terminalState != JobTypes.JobState.Cancelled
                 )
+                || !_validDisputeCommitments(receipt)
         ) {
             revert ProtocolErrors.InvalidValue();
         }
@@ -60,5 +61,26 @@ contract ReceiptRegistry {
             revert ProtocolErrors.UnknownReceipt(jobId);
         }
         return keccak256(abi.encode(receipts[jobId]));
+    }
+
+    function _validDisputeCommitments(JobTypes.SettlementReceipt calldata receipt)
+        private
+        pure
+        returns (bool)
+    {
+        bool hasClaim = receipt.disputeClaimHash != bytes32(0);
+        bool hasEvidence = receipt.disputeEvidenceHash != bytes32(0);
+        if (hasClaim != hasEvidence) {
+            return false;
+        }
+        if (receipt.rulingHash != bytes32(0)) {
+            return hasClaim && receipt.settlementHash != bytes32(0)
+                && receipt.terminalState == JobTypes.JobState.Settled;
+        }
+        if (hasClaim) {
+            return receipt.settlementHash != bytes32(0) && receipt.treasuryFee == 0
+                && receipt.terminalState == JobTypes.JobState.Refunded;
+        }
+        return true;
     }
 }

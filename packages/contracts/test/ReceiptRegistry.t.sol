@@ -71,6 +71,65 @@ contract ReceiptRegistryTest is Test {
         registry.recordReceipt(JOB_ID, receipt);
     }
 
+    function test_RejectsMalformedExtendedTerminalReceipts() public {
+        JobTypes.SettlementReceipt memory receipt = _receipt();
+        receipt.disputeClaimHash = bytes32(0);
+        _expectInvalidReceipt(receipt);
+
+        receipt = _receipt();
+        receipt.disputeEvidenceHash = bytes32(0);
+        _expectInvalidReceipt(receipt);
+
+        receipt = _receipt();
+        receipt.settlementHash = bytes32(0);
+        _expectInvalidReceipt(receipt);
+
+        receipt = _receipt();
+        receipt.terminalState = JobTypes.JobState.Refunded;
+        _expectInvalidReceipt(receipt);
+
+        receipt = _receipt();
+        receipt.rulingHash = bytes32(0);
+        _expectInvalidReceipt(receipt);
+    }
+
+    function test_AcceptsOpenedDisputeAndRejectedNoRecordTimeoutReceipts() public {
+        JobTypes.SettlementReceipt memory openedTimeout = _receipt();
+        openedTimeout.terminalState = JobTypes.JobState.Refunded;
+        openedTimeout.treasuryFee = 0;
+        openedTimeout.rulingHash = bytes32(0);
+        vm.prank(MANAGER);
+        registry.recordReceipt(JOB_ID, openedTimeout);
+
+        bytes32 rejectedJobId = keccak256("rejected-no-record");
+        JobTypes.SettlementReceipt memory rejectedTimeout = _receipt();
+        rejectedTimeout.jobId = rejectedJobId;
+        rejectedTimeout.terminalState = JobTypes.JobState.Refunded;
+        rejectedTimeout.treasuryFee = 0;
+        rejectedTimeout.disputeClaimHash = bytes32(0);
+        rejectedTimeout.disputeEvidenceHash = bytes32(0);
+        rejectedTimeout.rulingHash = bytes32(0);
+        vm.prank(MANAGER);
+        registry.recordReceipt(rejectedJobId, rejectedTimeout);
+    }
+
+    function test_AcceptsNormalReceiptWithZeroDisputeFields() public {
+        JobTypes.SettlementReceipt memory receipt = _receipt();
+        receipt.disputeClaimHash = bytes32(0);
+        receipt.disputeEvidenceHash = bytes32(0);
+        receipt.rulingHash = bytes32(0);
+        receipt.settlementHash = bytes32(0);
+
+        vm.prank(MANAGER);
+        registry.recordReceipt(JOB_ID, receipt);
+    }
+
+    function _expectInvalidReceipt(JobTypes.SettlementReceipt memory receipt) internal {
+        vm.expectRevert(ProtocolErrors.InvalidValue.selector);
+        vm.prank(MANAGER);
+        registry.recordReceipt(JOB_ID, receipt);
+    }
+
     function _receipt() internal pure returns (JobTypes.SettlementReceipt memory) {
         return JobTypes.SettlementReceipt({
             jobId: JOB_ID,

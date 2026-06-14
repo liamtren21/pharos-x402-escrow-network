@@ -376,7 +376,7 @@ contract JobManager is ReentrancyGuard, EIP712 {
             treasury: treasury,
             treasuryFee: fee
         });
-        bytes32 settlementHash = keccak256(abi.encode(settlement));
+        bytes32 settlementHash = _settlementHash(settlement);
 
         dispute.resolved = true;
         vault.settle(jobId, settlement);
@@ -435,7 +435,7 @@ contract JobManager is ReentrancyGuard, EIP712 {
             treasury: address(0),
             treasuryFee: 0
         });
-        bytes32 settlementHash = keccak256(abi.encode(settlement));
+        bytes32 settlementHash = _settlementHash(settlement);
 
         vault.refund(jobId, job.client);
         registry.setState(jobId, JobTypes.JobState.Refunded);
@@ -536,6 +536,14 @@ contract JobManager is ReentrancyGuard, EIP712 {
                 settlementHash: settlementHash
             })
         );
+    }
+
+    function _settlementHash(JobTypes.Settlement memory settlement)
+        private
+        pure
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(settlement));
     }
 
     function _validateModules(JobTypes.ModuleSet calldata modules) private view {

@@ -6,6 +6,7 @@ import {Test} from "forge-std/Test.sol";
 import {EscrowVault} from "../contracts/core/EscrowVault.sol";
 import {JobManager} from "../contracts/core/JobManager.sol";
 import {JobRegistry} from "../contracts/core/JobRegistry.sol";
+import {IBondModule} from "../contracts/interfaces/IBondModule.sol";
 import {IDisputeModule} from "../contracts/interfaces/IDisputeModule.sol";
 import {JobTypes} from "../contracts/libraries/JobTypes.sol";
 import {ProtocolErrors} from "../contracts/libraries/ProtocolErrors.sol";
@@ -44,6 +45,32 @@ contract DisputeTestModule is IDisputeModule {
         returns (JobTypes.DisputeRuling memory ruling, bool exists)
     {
         return (rulings[jobId], rulingExists[jobId]);
+    }
+}
+
+contract ExactBondTestModule is IBondModule {
+    uint256 private immutable clientBond;
+    uint256 private immutable workerBond;
+
+    constructor(uint256 clientBond_, uint256 workerBond_) {
+        clientBond = clientBond_;
+        workerBond = workerBond_;
+    }
+
+    function moduleType() external pure returns (bytes32) {
+        return keccak256("PHAROS_BOND_FLAT");
+    }
+
+    function moduleVersion() external pure returns (uint32) {
+        return 1;
+    }
+
+    function quoteBonds(uint256)
+        external
+        view
+        returns (uint256 quotedClientBond, uint256 quotedWorkerBond)
+    {
+        return (clientBond, workerBond);
     }
 }
 
@@ -315,6 +342,19 @@ contract DisputesTest is Test {
         assertFalse(vault.isFinalized(jobId));
     }
 
+    function test_NormalSettlementReceiptKeepsDisputeFieldsZero() public {
+        bytes32 jobId = _verifiedJobWithEconomics(true, 1_000, 50, 25);
+
+        vm.prank(CLIENT);
+        manager.acceptResult(jobId);
+
+        JobTypes.SettlementReceipt memory receipt = manager.receipts().getReceipt(jobId);
+        assertEq(receipt.disputeClaimHash, bytes32(0));
+        assertEq(receipt.disputeEvidenceHash, bytes32(0));
+        assertEq(receipt.rulingHash, bytes32(0));
+        assertEq(receipt.settlementHash, bytes32(0));
+    }
+
     function test_RejectsResolutionDeadlineUint64Overflow() public {
         bytes32 jobId = _submittedJobWithDeadlines(
             RESULT_HASH, type(uint64).max, 1 hours
@@ -428,6 +468,122 @@ contract DisputesTest is Test {
         assertEq(token.balanceOf(CLIENT) - clientBefore, 0);
         assertEq(token.balanceOf(WORKER) - workerBefore, 990);
         assertEq(token.balanceOf(TREASURY) - treasuryBefore, 10);
+    }
+
+    function testFuzz_ResolveDisputeConservesArbitraryValidEconomics(
+        uint256 paymentAmount,
+        uint256 clientBond,
+        uint256 workerBond,
+        uint16 clientAwardBps,
+        uint16 clientBondSlashBps,
+        uint16 workerBondSlashBps
+    ) public {
+        paymentAmount = bound(paymentAmount, 1, 1e24);
+        clientBond = bound(clientBond, 0, 1e24);
+        workerBond = bound(workerBond, 0, 1e24);
+        clientAwardBps = uint16(bound(clientAwardBps, 0, 10_000));
+        clientBondSlashBps = uint16(bound(clientBondSlashBps, 0, 10_000));
+        workerBondSlashBps = uint16(bound(workerBondSlashBps, 0, 10_000));
+        _assertResolveConservation(
+            paymentAmount,
+            clientBond,
+            workerBond,
+            clientAwardBps,
+            clientBondSlashBps,
+            workerBondSlashBps
+        );
+    }
+
+    function _assertResolveConservation(
+        uint256 paymentAmount,
+        uint256 clientBond,
+        uint256 workerBond,
+        uint16 clientAwardBps,
+        uint16 clientBondSlashBps,
+        uint16 workerBondSlashBps
+    ) internal {
+        uint16 workerAwardBps = uint16(10_000 - clientAwardBps);
+
+        modules.bond = address(new ExactBondTestModule(clientBond, workerBond));
+        token.mint(CLIENT, paymentAmount + clientBond);
+        token.mint(WORKER, workerBond);
+        bytes32 jobId =
+            _openDisputeWithEconomics(paymentAmount, clientBond, workerBond);
+        JobTypes.DisputeRuling memory ruling = JobTypes.DisputeRuling({
+            clientAwardBps: clientAwardBps,
+            workerAwardBps: workerAwardBps,
+            clientBondSlashBps: clientBondSlashBps,
+            workerBondSlashBps: workerBondSlashBps,
+            rulingHash: keccak256(
+                abi.encode(
+                    paymentAmount,
+                    clientBond,
+                    workerBond,
+                    clientAwardBps,
+                    clientBondSlashBps,
+                    workerBondSlashBps
+                )
+            )
+        });
+        disputeModule.setRuling(jobId, ruling);
+
+        uint256 clientPayment = paymentAmount * clientAwardBps / 10_000;
+        uint256 workerGross = paymentAmount - clientPayment;
+        uint256 clientSlash = clientBond * clientBondSlashBps / 10_000;
+        uint256 workerSlash = workerBond * workerBondSlashBps / 10_000;
+        uint256 fee = workerGross * 100 / 10_000;
+        assertLe(fee, workerGross);
+        JobTypes.Settlement memory expected = JobTypes.Settlement({
+            workerRecipient: WORKER,
+            workerPayment: workerGross - fee + clientSlash,
+            clientRecipient: CLIENT,
+            clientRefund: clientPayment + clientBond - clientSlash + workerSlash,
+            workerBondRecipient: WORKER,
+            workerBondRefund: workerBond - workerSlash,
+            treasury: TREASURY,
+            treasuryFee: fee
+        });
+        uint256 clientBefore = token.balanceOf(CLIENT);
+        uint256 workerBefore = token.balanceOf(WORKER);
+        uint256 treasuryBefore = token.balanceOf(TREASURY);
+
+        ITask5JobManager(address(manager)).resolveDispute(jobId);
+
+        uint256 clientDelta = token.balanceOf(CLIENT) - clientBefore;
+        uint256 workerDelta = token.balanceOf(WORKER) - workerBefore;
+        uint256 treasuryDelta = token.balanceOf(TREASURY) - treasuryBefore;
+        assertEq(clientDelta, expected.clientRefund);
+        assertEq(workerDelta, expected.workerPayment + expected.workerBondRefund);
+        assertEq(treasuryDelta, fee);
+        assertEq(clientDelta + workerDelta + treasuryDelta, paymentAmount + clientBond + workerBond);
+        assertEq(token.balanceOf(address(vault)), 0);
+        assertEq(vault.outstandingLiability(address(token)), 0);
+        assertTrue(vault.isFinalized(jobId));
+        assertTrue(manager.getDispute(jobId).resolved);
+        assertEq(uint256(registry.getJob(jobId).state), uint256(JobTypes.JobState.Settled));
+
+        JobTypes.SettlementReceipt memory receipt = manager.receipts().getReceipt(jobId);
+        assertEq(receipt.disputeClaimHash, CLAIM_HASH);
+        assertEq(receipt.disputeEvidenceHash, EVIDENCE_HASH);
+        assertEq(receipt.rulingHash, ruling.rulingHash);
+        assertEq(receipt.settlementHash, keccak256(abi.encode(expected)));
+        bytes32 receiptHash = manager.receipts().receiptHash(jobId);
+
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolErrors.InvalidState.selector, JobTypes.JobState.Settled)
+        );
+        ITask5JobManager(address(manager)).resolveDispute(jobId);
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolErrors.InvalidState.selector, JobTypes.JobState.Settled)
+        );
+        ITask5JobManager(address(manager)).timeoutDispute(jobId);
+        assertEq(manager.receipts().receiptHash(jobId), receiptHash);
+    }
+
+    function test_ResolveDisputeConservesMaximumBoundedEconomics() public {
+        _assertResolveConservation(
+            1e24, 1e24, 1e24, 0, 10_000, 10_000
+        );
     }
 
     function test_ResolveDisputeRejectsMissingAndInvalidRulings() public {
@@ -576,6 +732,38 @@ contract DisputesTest is Test {
             abi.encodeWithSelector(ProtocolErrors.InvalidState.selector, JobTypes.JobState.Refunded)
         );
         ITask5JobManager(address(manager)).timeoutDispute(jobId);
+    }
+
+    function test_SubmittedRulingDoesNotBlockTimeoutAfterDeadline() public {
+        bytes32 jobId = _openDisputeWithEconomics(1_001, 50, 25);
+        disputeModule.setRuling(
+            jobId,
+            JobTypes.DisputeRuling(3_333, 6_667, 10_000, 10_000, keccak256("pending-ruling"))
+        );
+        uint256 deadline = manager.getDispute(jobId).resolutionDeadline;
+        uint256 clientBefore = token.balanceOf(CLIENT);
+        uint256 workerBefore = token.balanceOf(WORKER);
+        uint256 treasuryBefore = token.balanceOf(TREASURY);
+
+        vm.warp(deadline + 1);
+        ITask5JobManager(address(manager)).timeoutDispute(jobId);
+
+        assertEq(token.balanceOf(CLIENT) - clientBefore, 1_051);
+        assertEq(token.balanceOf(WORKER) - workerBefore, 25);
+        assertEq(token.balanceOf(TREASURY) - treasuryBefore, 0);
+        assertEq(uint256(registry.getJob(jobId).state), uint256(JobTypes.JobState.Refunded));
+        assertTrue(vault.isFinalized(jobId));
+        assertEq(vault.outstandingLiability(address(token)), 0);
+        JobTypes.SettlementReceipt memory receipt = manager.receipts().getReceipt(jobId);
+        assertEq(receipt.disputeClaimHash, CLAIM_HASH);
+        assertEq(receipt.disputeEvidenceHash, EVIDENCE_HASH);
+        assertEq(receipt.rulingHash, bytes32(0));
+        assertTrue(receipt.settlementHash != bytes32(0));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolErrors.InvalidState.selector, JobTypes.JobState.Refunded)
+        );
+        ITask5JobManager(address(manager)).resolveDispute(jobId);
     }
 
     function _openVerifiedDispute() internal returns (bytes32 jobId) {
