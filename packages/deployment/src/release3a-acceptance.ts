@@ -53,6 +53,36 @@ type RuntimeJobTerms = Omit<JobTerms, "workDeadline" | "challengeDeadlineSeconds
   challengeDeadlineSeconds: number | bigint;
 };
 
+const erc20Abi = [
+  {
+    type: "function",
+    name: "balanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "allowance",
+    stateMutability: "view",
+    inputs: [
+      { name: "owner", type: "address" },
+      { name: "spender", type: "address" },
+    ],
+    outputs: [{ type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "approve",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ type: "bool" }],
+  },
+] as const;
+
 const safeAcceptancePathSchema = /^deployments\/[A-Za-z0-9._-]+\.json$/;
 const secretLikeName = /(private|secret|key)/i;
 
@@ -111,11 +141,16 @@ export interface Release3AAcceptanceReport {
   outputPath: string;
   chain: Release3ADeploymentManifest["chain"];
   arbitratorMode: Release3AAcceptanceArbitratorMode;
+  preparedAtBlockTimestamp?: string;
   wallets: {
     client: Address;
     worker: Address;
     treasury: Address;
     arbitrator: Address;
+  };
+  approvals: {
+    client: Hash | null;
+    worker: Hash | null;
   };
   balances: {
     starting: Record<"client" | "worker" | "treasury" | "vault", string>;
@@ -145,7 +180,47 @@ export interface Release3AAcceptanceReport {
   >;
 }
 
-type WalletLike = ReturnType<typeof createWalletClient>;
+type WalletLike = RuntimeWallet;
+
+type RuntimeReceipt = {
+  logs: any[];
+};
+
+type RuntimePublicClient = {
+  getChainId(): Promise<number>;
+  getBlock(): Promise<{ timestamp: bigint }>;
+  getCode(params: { address: Address }): Promise<Hex | undefined>;
+  waitForTransactionReceipt(params: { hash: Hash }): Promise<RuntimeReceipt>;
+  readContract(params: {
+    address: Address;
+    abi: readonly unknown[];
+    functionName: string;
+    args: readonly unknown[];
+  }): Promise<any>;
+};
+
+type RuntimeWallet = {
+  account?: any;
+  chain?: any;
+  signTypedData?(params: any): Promise<Hash>;
+  writeContract(params: any): Promise<Hash>;
+};
+
+interface Release3AAcceptanceRuntimeParams {
+  manifest: Release3AAcceptanceDeploymentManifest;
+  manifestPath: string;
+  outputPath: string;
+  mode: Release3AAcceptanceMode;
+  arbitratorMode: Release3AAcceptanceArbitratorMode;
+  publicClient: RuntimePublicClient;
+  clientWallet: RuntimeWallet;
+  workerWallet: RuntimeWallet;
+  writeReport?: (outputPath: string, serializedReport: string) => void | Promise<void>;
+}
+
+interface Release3AAcceptanceVerifyRuntimeParams extends Release3AAcceptanceRuntimeParams {
+  report: Release3AAcceptanceReport;
+}
 
 export interface Release3AAcceptanceScenarioStatusInput {
   mode: Release3AAcceptanceMode;
@@ -541,7 +616,7 @@ function formatBalance(balance: bigint): string {
 }
 
 async function sendContract(
-  publicClient: Awaited<ReturnType<typeof buildRuntimeClients>>["publicClient"],
+  publicClient: RuntimePublicClient,
   wallet: WalletLike,
   params: {
     address: Address;
@@ -567,7 +642,7 @@ async function sendContract(
 }
 
 async function createJobWithReceipt(params: {
-  publicClient: Awaited<ReturnType<typeof buildRuntimeClients>>["publicClient"];
+  publicClient: RuntimePublicClient;
   wallet: WalletLike;
   terms: RuntimeJobTerms;
   client: Address;
@@ -595,7 +670,7 @@ async function createJobWithReceipt(params: {
   const [created] = parseEventLogs({
     abi: registryAbi,
     eventName: "JobCreated",
-    logs: receipt.logs,
+    logs: receipt.logs as any,
   });
   if (!created) {
     throw new Error("JobCreated event was not emitted");
@@ -638,25 +713,117 @@ function toReceiptSummary(
   };
 }
 
-export async function prepareRelease3AAcceptance(
-  env: NodeJS.ProcessEnv,
-  argv: readonly string[],
-): Promise<Release3AAcceptanceReport> {
-  const cli = parseRelease3AAcceptanceCli(argv);
-  const manifestPath = resolveRelease3AManifestPath(env.PHAROS_RELEASE3A_MANIFEST_PATH);
-  const outputPath = resolveRelease3AAcceptanceOutputPath(env.PHAROS_RELEASE3A_ACCEPTANCE_FILE);
-  const manifest = readDeploymentManifest(manifestPath);
-  const { rpcUrl, chainId } = getPharosAtlanticConfig(env);
-  const keys = parseRuntimePrivateKeys(env);
-  const { publicClient, clientWallet, workerWallet, clientAccount, workerAccount } =
-    buildRuntimeClients({
-      rpcUrl,
-      clientPrivateKey: keys.clientPrivateKey,
-      workerPrivateKey: keys.workerPrivateKey,
-    });
+function walletAddress(wallet: RuntimeWallet, name: string): Address {
+  const address = wallet.account?.address;
+  if (!address) {
+    throw new Error(`Release 3A ${name} wallet is missing an account address`);
+  }
+  return getAddress(address);
+}
 
-  const actualChainId = await publicClient.getChainId();
-  if (actualChainId !== chainId || actualChainId !== manifest.chain.id) {
+async function readTokenBalance(
+  publicClient: RuntimePublicClient,
+  token: Address,
+  account: Address,
+): Promise<bigint> {
+  return publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [account],
+  });
+}
+
+async function readAllowance(
+  publicClient: RuntimePublicClient,
+  token: Address,
+  owner: Address,
+  spender: Address,
+): Promise<bigint> {
+  return publicClient.readContract({
+    address: token,
+    abi: erc20Abi,
+    functionName: "allowance",
+    args: [owner, spender],
+  });
+}
+
+async function ensureAllowance(params: {
+  publicClient: RuntimePublicClient;
+  wallet: RuntimeWallet;
+  token: Address;
+  spender: Address;
+  required: bigint;
+  label: string;
+}): Promise<Hash | null> {
+  const owner = walletAddress(params.wallet, params.label);
+  const allowance = await readAllowance(params.publicClient, params.token, owner, params.spender);
+  if (allowance >= params.required) {
+    return null;
+  }
+  const { hash } = await sendContract(params.publicClient, params.wallet as WalletLike, {
+    address: params.token,
+    abi: erc20Abi,
+    functionName: "approve",
+    args: [params.spender, params.required],
+  });
+  return hash;
+}
+
+function derivePreparedTimestamp(report: Release3AAcceptanceReport): bigint {
+  const firstScenario = report.scenarios[0];
+  if (!firstScenario) {
+    throw new Error("Release 3A acceptance report must include at least one scenario");
+  }
+  return BigInt(firstScenario.terms.workDeadline) - DEFAULT_WORK_DEADLINE_SECONDS;
+}
+
+function summarizeExpectedFinal(params: {
+  report: Release3AAcceptanceReport;
+  scenarios: Release3AAcceptanceScenarioTemplate[];
+}): Record<"client" | "worker" | "treasury" | "vault", string> {
+  const totals = params.scenarios.reduce(
+    (accumulator, scenario) => {
+      accumulator.client += scenario.expectedAllocation.clientDelta;
+      accumulator.worker += scenario.expectedAllocation.workerDelta;
+      accumulator.treasury += scenario.expectedAllocation.treasuryDelta;
+      return accumulator;
+    },
+    { client: 0n, worker: 0n, treasury: 0n },
+  );
+  return {
+    client: formatBalance(BigInt(params.report.balances.starting.client) + totals.client),
+    worker: formatBalance(BigInt(params.report.balances.starting.worker) + totals.worker),
+    treasury: formatBalance(BigInt(params.report.balances.starting.treasury) + totals.treasury),
+    vault: params.report.balances.starting.vault,
+  };
+}
+
+async function writeAcceptanceReport(
+  params: Release3AAcceptanceRuntimeParams | Release3AAcceptanceVerifyRuntimeParams,
+  report: Release3AAcceptanceReport,
+): Promise<void> {
+  const serialized = stringifyRelease3AAcceptanceReport(report);
+  if (params.writeReport) {
+    await params.writeReport(params.outputPath, serialized);
+    return;
+  }
+  writeFileAtomic(resolve(params.outputPath), serialized);
+}
+
+export async function prepareRelease3AAcceptanceWithRuntime(
+  params: Release3AAcceptanceRuntimeParams,
+): Promise<Release3AAcceptanceReport> {
+  const manifest = params.manifest;
+  const outputPath = resolveRelease3AAcceptanceOutputPath(params.outputPath);
+  const publicClient = params.publicClient;
+  const clientWallet = params.clientWallet;
+  const workerWallet = params.workerWallet;
+  const clientAddress = walletAddress(params.clientWallet, "client");
+  const workerAddress = walletAddress(params.workerWallet, "worker");
+
+  const actualChainId = await params.publicClient.getChainId();
+  if (actualChainId !== manifest.chain.id) {
     throw new Error(
       `Release 3A manifest chain mismatch: rpc=${actualChainId} manifest=${manifest.chain.id}`,
     );
@@ -689,64 +856,12 @@ export async function prepareRelease3AAcceptance(
     }
   }
 
-  const block = await publicClient.getBlock();
+  const block = await params.publicClient.getBlock();
   const startBalances = {
-    client: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: [
-        {
-          type: "function",
-          name: "balanceOf",
-          stateMutability: "view",
-          inputs: [{ name: "account", type: "address" }],
-          outputs: [{ type: "uint256" }],
-        },
-      ] as const,
-      functionName: "balanceOf",
-      args: [clientAccount.address],
-    }),
-    worker: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: [
-        {
-          type: "function",
-          name: "balanceOf",
-          stateMutability: "view",
-          inputs: [{ name: "account", type: "address" }],
-          outputs: [{ type: "uint256" }],
-        },
-      ] as const,
-      functionName: "balanceOf",
-      args: [workerAccount.address],
-    }),
-    treasury: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: [
-        {
-          type: "function",
-          name: "balanceOf",
-          stateMutability: "view",
-          inputs: [{ name: "account", type: "address" }],
-          outputs: [{ type: "uint256" }],
-        },
-      ] as const,
-      functionName: "balanceOf",
-      args: [manifest.constructor.treasury],
-    }),
-    vault: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: [
-        {
-          type: "function",
-          name: "balanceOf",
-          stateMutability: "view",
-          inputs: [{ name: "account", type: "address" }],
-          outputs: [{ type: "uint256" }],
-        },
-      ] as const,
-      functionName: "balanceOf",
-      args: [manifest.core.vault],
-    }),
+    client: await readTokenBalance(params.publicClient, manifest.tokens.mock, clientAddress),
+    worker: await readTokenBalance(params.publicClient, manifest.tokens.mock, workerAddress),
+    treasury: await readTokenBalance(params.publicClient, manifest.tokens.mock, manifest.constructor.treasury),
+    vault: await readTokenBalance(params.publicClient, manifest.tokens.mock, manifest.core.vault),
   } as const;
 
   const scenarios = buildRelease3AAcceptanceScenarios(manifest, block.timestamp);
@@ -756,11 +871,38 @@ export async function prepareRelease3AAcceptance(
   );
   const totalWorkerContribution = scenarios.reduce((sum, scenario) => sum + scenario.terms.workerBond, 0n);
   if (startBalances.client < totalClientContribution) {
-    throw new Error("Insufficient client token balance for Release 3A acceptance");
+    throw new Error(
+      `Insufficient client token balance for Release 3A acceptance: have ${startBalances.client}, need ${totalClientContribution}`,
+    );
   }
   if (startBalances.worker < totalWorkerContribution) {
-    throw new Error("Insufficient worker token balance for Release 3A acceptance");
+    throw new Error(
+      `Insufficient worker token balance for Release 3A acceptance: have ${startBalances.worker}, need ${totalWorkerContribution}`,
+    );
   }
+
+  if (manifest.constructor.selectedWorker !== workerAddress) {
+    throw new Error(
+      `Selected worker mismatch: manifest=${manifest.constructor.selectedWorker} wallet=${workerAddress}`,
+    );
+  }
+
+  const clientApproval = await ensureAllowance({
+    publicClient: params.publicClient,
+    wallet: params.clientWallet,
+    token: manifest.tokens.mock,
+    spender: manifest.core.vault,
+    required: totalClientContribution,
+    label: "client",
+  });
+  const workerApproval = await ensureAllowance({
+    publicClient: params.publicClient,
+    wallet: params.workerWallet,
+    token: manifest.tokens.mock,
+    spender: manifest.core.vault,
+    required: totalWorkerContribution,
+    label: "worker",
+  });
 
   const scenariosRuntime: Release3AAcceptanceScenarioRuntime[] = [];
 
@@ -770,14 +912,14 @@ export async function prepareRelease3AAcceptance(
       workDeadline: BigInt(scenario.terms.workDeadline),
       challengeDeadlineSeconds: BigInt(scenario.terms.challengeDeadlineSeconds),
     };
-    const nonce = await publicClient.readContract({
+    const nonce = (await publicClient.readContract({
       address: manifest.core.manager,
       abi: managerAbi,
       functionName: "createJobNonce",
-      args: [clientAccount.address],
-    });
+      args: [clientAddress],
+    })) as bigint;
     const deadline = Number(block.timestamp + 3_600n);
-    const signature = await clientAccount.signTypedData({
+    const signature = await clientWallet.signTypedData!({
       domain: {
         name: "Pharos x402 Escrow Network",
         version: "1",
@@ -794,7 +936,7 @@ export async function prepareRelease3AAcceptance(
       },
       primaryType: "CreateJobIntent",
       message: {
-        client: clientAccount.address,
+        client: clientAddress,
         termsHash: keccak256(
           encodeAbiParameters(
             [
@@ -836,7 +978,7 @@ export async function prepareRelease3AAcceptance(
       publicClient,
       wallet: clientWallet,
       terms: canonicalTerms,
-      client: clientAccount.address,
+      client: clientAddress,
       nonce,
       deadline,
       signature,
@@ -920,7 +1062,7 @@ export async function prepareRelease3AAcceptance(
             expectedAllocation.treasuryFee +
             ((scenario.terms.clientBond * BigInt(scenario.ruling.clientBondSlashBps)) /
               BPS_DENOMINATOR),
-          clientRecipient: clientAccount.address,
+          clientRecipient: clientAddress,
           clientRefund:
             (scenario.terms.paymentAmount * BigInt(scenario.ruling.clientAwardBps)) /
               BPS_DENOMINATOR +
@@ -940,7 +1082,7 @@ export async function prepareRelease3AAcceptance(
       : {
           workerRecipient: manifest.constructor.selectedWorker,
           workerPayment: 0n,
-          clientRecipient: clientAccount.address,
+          clientRecipient: clientAddress,
           clientRefund: scenario.terms.paymentAmount + scenario.terms.clientBond,
           workerBondRecipient: manifest.constructor.selectedWorker,
           workerBondRefund: scenario.terms.workerBond,
@@ -980,16 +1122,21 @@ export async function prepareRelease3AAcceptance(
   );
 
   const report: Release3AAcceptanceReport = {
-    mode: cli.mode,
-    manifestPath,
+    mode: params.mode,
+    manifestPath: params.manifestPath,
     outputPath,
     chain: manifest.chain,
-    arbitratorMode: cli.arbitratorMode,
+    arbitratorMode: params.arbitratorMode,
+    preparedAtBlockTimestamp: block.timestamp.toString(),
     wallets: {
-      client: clientAccount.address,
-      worker: workerAccount.address,
+      client: clientAddress,
+      worker: workerAddress,
       treasury: manifest.constructor.treasury,
       arbitrator: manifest.constructor.arbitrator,
+    },
+    approvals: {
+      client: clientApproval,
+      worker: workerApproval,
     },
     balances: {
       starting: {
@@ -1019,13 +1166,15 @@ export async function prepareRelease3AAcceptance(
     })),
   };
 
-  writeFileAtomic(resolve(outputPath), stringifyRelease3AAcceptanceReport(report));
+  await writeAcceptanceReport(params, report);
   return report;
 }
 
-export async function verifyRelease3AAcceptance(
+export async function prepareRelease3AAcceptance(
   env: NodeJS.ProcessEnv,
+  argv: readonly string[],
 ): Promise<Release3AAcceptanceReport> {
+  const cli = parseRelease3AAcceptanceCli(argv);
   const manifestPath = resolveRelease3AManifestPath(env.PHAROS_RELEASE3A_MANIFEST_PATH);
   const outputPath = resolveRelease3AAcceptanceOutputPath(env.PHAROS_RELEASE3A_ACCEPTANCE_FILE);
   const manifest = readDeploymentManifest(manifestPath);
@@ -1036,24 +1185,103 @@ export async function verifyRelease3AAcceptance(
     clientPrivateKey: keys.clientPrivateKey,
     workerPrivateKey: keys.workerPrivateKey,
   });
+  if ((await publicClient.getChainId()) !== chainId) {
+    throw new Error(`Release 3A RPC chain mismatch for acceptance prepare: expected ${chainId}`);
+  }
 
-  const report = JSON.parse(readFileSync(resolve(outputPath), "utf8")) as Release3AAcceptanceReport;
+  return prepareRelease3AAcceptanceWithRuntime({
+    manifest,
+    manifestPath,
+    outputPath,
+    mode: cli.mode,
+    arbitratorMode: cli.arbitratorMode,
+    publicClient,
+    clientWallet,
+    workerWallet,
+  });
+}
+
+export async function verifyRelease3AAcceptanceWithRuntime(
+  params: Release3AAcceptanceVerifyRuntimeParams,
+): Promise<Release3AAcceptanceReport> {
+  const manifest = params.manifest;
+  const outputPath = resolveRelease3AAcceptanceOutputPath(params.outputPath);
+  const publicClient = params.publicClient;
+  const clientWallet = params.clientWallet;
+  const workerWallet = params.workerWallet;
+  const clientAddress = walletAddress(clientWallet, "client");
+  const workerAddress = walletAddress(workerWallet, "worker");
+
   const actualChainId = await publicClient.getChainId();
-  if (actualChainId !== chainId || actualChainId !== manifest.chain.id) {
+  if (actualChainId !== manifest.chain.id) {
     throw new Error(
       `Release 3A manifest chain mismatch: rpc=${actualChainId} manifest=${manifest.chain.id}`,
     );
   }
+  if (params.report.chain.id !== manifest.chain.id || params.report.chain.network !== manifest.chain.network) {
+    throw new Error("Release 3A report chain does not match the loaded manifest");
+  }
+  if (params.report.token !== manifest.tokens.mock) {
+    throw new Error("Release 3A report token does not match the manifest token");
+  }
+  if (
+    params.report.wallets.client !== clientAddress
+    || params.report.wallets.worker !== workerAddress
+    || params.report.wallets.treasury !== manifest.constructor.treasury
+    || params.report.wallets.arbitrator !== manifest.constructor.arbitrator
+  ) {
+    throw new Error("Release 3A report wallet bindings do not match the provided keys and manifest");
+  }
+  if (manifest.constructor.selectedWorker !== workerAddress) {
+    throw new Error("Release 3A selected worker does not match the provided worker key");
+  }
 
-  const tokenBalanceAbi = [
-    {
-      type: "function",
-      name: "balanceOf",
-      stateMutability: "view",
-      inputs: [{ name: "account", type: "address" }],
-      outputs: [{ type: "uint256" }],
-    },
-  ] as const;
+  const preparedAtBlockTimestamp = params.report.preparedAtBlockTimestamp
+    ? BigInt(params.report.preparedAtBlockTimestamp)
+    : derivePreparedTimestamp(params.report);
+  const expectedScenarios = buildRelease3AAcceptanceScenarios(manifest, preparedAtBlockTimestamp);
+  if (expectedScenarios.length !== params.report.scenarios.length) {
+    throw new Error("Release 3A report scenario count does not match the manifest-derived scenarios");
+  }
+
+  const scenarioMatches = expectedScenarios.every((expectedScenario, index) => {
+    const actualScenario = params.report.scenarios[index];
+    if (!actualScenario || actualScenario.id !== expectedScenario.id) return false;
+    if (actualScenario.claimHash !== expectedScenario.claimHash) return false;
+    if (actualScenario.evidenceHash !== expectedScenario.evidenceHash) return false;
+    if (actualScenario.evidenceURI !== expectedScenario.evidenceURI) return false;
+    if (actualScenario.proofHash !== expectedScenario.proofHash) return false;
+    if (actualScenario.resultHash !== expectedScenario.resultHash) return false;
+    if (actualScenario.rulingHash !== expectedScenario.rulingHash) return false;
+    if (String(actualScenario.timeoutEligibleAt ?? null) !== String(expectedScenario.timeoutEligibleAt ?? null)) return false;
+    const actualTerms = actualScenario.terms as unknown as Record<string, unknown>;
+    const expectedTerms = expectedScenario.terms as unknown as Record<string, unknown>;
+    const numericKeys = ["paymentAmount", "clientBond", "workerBond", "workDeadline", "challengeDeadlineSeconds"] as const;
+    for (const key of numericKeys) {
+      const actualValue = actualTerms[key] as string | number | bigint;
+      const expectedValue = expectedTerms[key] as string | number | bigint;
+      if (BigInt(actualValue) !== BigInt(expectedValue)) {
+        return false;
+      }
+    }
+    const actualSpec = actualTerms.spec as Record<string, unknown>;
+    const expectedSpec = expectedTerms.spec as Record<string, unknown>;
+    if (actualSpec.blobId !== expectedSpec.blobId) return false;
+    if (actualSpec.schema !== expectedSpec.schema) return false;
+    if (actualSpec.contentHash !== expectedSpec.contentHash) return false;
+    if (actualSpec.accessPolicyHash !== expectedSpec.accessPolicyHash) return false;
+    const actualAllocation = actualScenario.expectedAllocation as Record<string, unknown>;
+    const expectedAllocation = expectedScenario.expectedAllocation;
+    if (BigInt(actualAllocation.clientDelta as string | number | bigint) !== expectedAllocation.clientDelta) return false;
+    if (BigInt(actualAllocation.workerDelta as string | number | bigint) !== expectedAllocation.workerDelta) return false;
+    if (BigInt(actualAllocation.treasuryDelta as string | number | bigint) !== expectedAllocation.treasuryDelta) return false;
+    if (BigInt(actualAllocation.treasuryFee as string | number | bigint) !== expectedAllocation.treasuryFee) return false;
+    return true;
+  });
+  if (!scenarioMatches) {
+    throw new Error("Release 3A report scenario definitions do not match the manifest");
+  }
+
   const vaultBalanceAbi = [
     {
       type: "function",
@@ -1071,13 +1299,6 @@ export async function verifyRelease3AAcceptance(
           ],
         },
       ],
-    },
-    {
-      type: "function",
-      name: "isFinalized",
-      stateMutability: "view",
-      inputs: [{ name: "jobId", type: "bytes32" }],
-      outputs: [{ type: "bool" }],
     },
     {
       type: "function",
@@ -1110,24 +1331,20 @@ export async function verifyRelease3AAcceptance(
     },
   ] as const;
 
-  const scenarios = report.scenarios.map((scenario) => ({ ...scenario }));
   const scenarioStatuses: Array<Release3AAcceptanceReport["scenarios"][number]> = [];
-
-  for (const scenario of scenarios) {
+  for (const scenario of params.report.scenarios) {
     const dispute = await publicClient.readContract({
       address: manifest.core.manager,
       abi: managerAbi,
       functionName: "getDispute",
       args: [scenario.jobId],
     }).catch(() => undefined);
-
     const ruling = await publicClient.readContract({
       address: manifest.modules.dispute,
       abi: disputeAbi,
       functionName: "getRuling",
       args: [scenario.jobId],
     }).catch(() => undefined as unknown as [unknown, boolean] | undefined);
-
     const receipt = await publicClient.readContract({
       address: manifest.core.receipts,
       abi: receiptAbi,
@@ -1142,12 +1359,7 @@ export async function verifyRelease3AAcceptance(
     };
 
     if (scenario.kind === "settle") {
-      if (
-        ruling
-        && Array.isArray(ruling)
-        && ruling[1]
-        && scenario.ruling
-      ) {
+      if (ruling && Array.isArray(ruling) && ruling[1] && scenario.ruling) {
         const actualRuling = ruling[0] as Release3AAcceptanceSettlementRuling;
         if (
           actualRuling.clientAwardBps !== scenario.ruling.clientAwardBps
@@ -1159,20 +1371,20 @@ export async function verifyRelease3AAcceptance(
           throw new Error(`Release 3A ruling mismatch for scenario ${scenario.id}`);
         }
       }
-      if (
-        ruling
-        && Array.isArray(ruling)
-        && ruling[1]
-        && scenario.ruling
-        && !receipt
-      ) {
-        const { hash: resolveHash } = await sendContract(publicClient, clientWallet, {
+      if (ruling && Array.isArray(ruling) && ruling[1] && scenario.ruling && !receipt) {
+        const { hash: resolveHash } = await sendContract(publicClient, clientWallet as WalletLike, {
           address: manifest.core.manager,
           abi: managerAbi,
           functionName: "resolveDispute",
           args: [scenario.jobId],
         });
-        scenario.transactions = { ...scenario.transactions, resolveDispute: resolveHash };
+        updatedScenario = {
+          ...updatedScenario,
+          transactions: {
+            ...updatedScenario.transactions,
+            resolveDispute: resolveHash,
+          },
+        };
       }
       const settled = (await publicClient.readContract({
         address: manifest.core.receipts,
@@ -1203,13 +1415,19 @@ export async function verifyRelease3AAcceptance(
     } else if (scenario.kind === "timeout") {
       const eligibleAt = scenario.timeoutEligibleAt ?? 0n;
       if (!receipt && now >= eligibleAt) {
-        const { hash: timeoutHash } = await sendContract(publicClient, clientWallet, {
+        const { hash: timeoutHash } = await sendContract(publicClient, clientWallet as WalletLike, {
           address: manifest.core.manager,
           abi: managerAbi,
           functionName: "timeoutDispute",
           args: [scenario.jobId],
         });
-        scenario.transactions = { ...scenario.transactions, timeoutDispute: timeoutHash };
+        updatedScenario = {
+          ...updatedScenario,
+          transactions: {
+            ...updatedScenario.transactions,
+            timeoutDispute: timeoutHash,
+          },
+        };
       }
       const timedOut = (await publicClient.readContract({
         address: manifest.core.receipts,
@@ -1255,46 +1473,30 @@ export async function verifyRelease3AAcceptance(
     scenarioStatuses.push(updatedScenario);
   }
 
+  const expectedFinal = summarizeExpectedFinal({
+    report: params.report,
+    scenarios: expectedScenarios,
+  });
   const currentBalances = {
-    client: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: tokenBalanceAbi,
-      functionName: "balanceOf",
-      args: [report.wallets.client],
-    }),
-    worker: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: tokenBalanceAbi,
-      functionName: "balanceOf",
-      args: [report.wallets.worker],
-    }),
-    treasury: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: tokenBalanceAbi,
-      functionName: "balanceOf",
-      args: [report.wallets.treasury],
-    }),
-    vault: await publicClient.readContract({
-      address: manifest.tokens.mock,
-      abi: tokenBalanceAbi,
-      functionName: "balanceOf",
-      args: [manifest.core.vault],
-    }),
+    client: await readTokenBalance(publicClient, manifest.tokens.mock, clientAddress),
+    worker: await readTokenBalance(publicClient, manifest.tokens.mock, workerAddress),
+    treasury: await readTokenBalance(publicClient, manifest.tokens.mock, manifest.constructor.treasury),
+    vault: await readTokenBalance(publicClient, manifest.tokens.mock, manifest.core.vault),
   } as const;
 
   const allPassed = scenarioStatuses.every((scenario) => scenario.status === "passed");
   if (allPassed) {
-    if (formatBalance(currentBalances.client) !== report.balances.expectedFinal.client) {
-      throw new Error("Client final token balance did not match the acceptance report");
+    if (formatBalance(currentBalances.client) !== expectedFinal.client) {
+      throw new Error("Client final token balance did not match the recomputed acceptance expectation");
     }
-    if (formatBalance(currentBalances.worker) !== report.balances.expectedFinal.worker) {
-      throw new Error("Worker final token balance did not match the acceptance report");
+    if (formatBalance(currentBalances.worker) !== expectedFinal.worker) {
+      throw new Error("Worker final token balance did not match the recomputed acceptance expectation");
     }
-    if (formatBalance(currentBalances.treasury) !== report.balances.expectedFinal.treasury) {
-      throw new Error("Treasury final token balance did not match the acceptance report");
+    if (formatBalance(currentBalances.treasury) !== expectedFinal.treasury) {
+      throw new Error("Treasury final token balance did not match the recomputed acceptance expectation");
     }
-    if (formatBalance(currentBalances.vault) !== report.balances.expectedFinal.vault) {
-      throw new Error("Vault final token balance did not match the acceptance report");
+    if (formatBalance(currentBalances.vault) !== expectedFinal.vault) {
+      throw new Error("Vault final token balance did not match the recomputed acceptance expectation");
     }
 
     const outstandingLiability = await publicClient.readContract({
@@ -1309,12 +1511,66 @@ export async function verifyRelease3AAcceptance(
   }
 
   const updatedReport: Release3AAcceptanceReport = {
-    ...report,
+    ...params.report,
     mode: "verify",
+    wallets: {
+      client: clientAddress,
+      worker: workerAddress,
+      treasury: manifest.constructor.treasury,
+      arbitrator: manifest.constructor.arbitrator,
+    },
+    balances: {
+      ...params.report.balances,
+      expectedFinal,
+    },
     scenarios: scenarioStatuses,
   };
-  writeFileAtomic(resolve(outputPath), stringifyRelease3AAcceptanceReport(updatedReport));
+  await writeAcceptanceReport(
+    {
+      manifest,
+      manifestPath: params.manifestPath,
+      outputPath,
+      mode: "verify",
+      arbitratorMode: params.arbitratorMode,
+      publicClient,
+      clientWallet,
+      workerWallet,
+      writeReport: params.writeReport,
+    },
+    updatedReport,
+  );
   return updatedReport;
+}
+
+export async function verifyRelease3AAcceptance(
+  env: NodeJS.ProcessEnv,
+): Promise<Release3AAcceptanceReport> {
+  const manifestPath = resolveRelease3AManifestPath(env.PHAROS_RELEASE3A_MANIFEST_PATH);
+  const outputPath = resolveRelease3AAcceptanceOutputPath(env.PHAROS_RELEASE3A_ACCEPTANCE_FILE);
+  const manifest = readDeploymentManifest(manifestPath);
+  const { rpcUrl, chainId } = getPharosAtlanticConfig(env);
+  const keys = parseRuntimePrivateKeys(env);
+  const { publicClient, clientWallet, workerWallet } = buildRuntimeClients({
+    rpcUrl,
+    clientPrivateKey: keys.clientPrivateKey,
+    workerPrivateKey: keys.workerPrivateKey,
+  });
+  if ((await publicClient.getChainId()) !== chainId) {
+    throw new Error(`Release 3A RPC chain mismatch for acceptance verify: expected ${chainId}`);
+  }
+
+  const report = JSON.parse(readFileSync(resolve(outputPath), "utf8")) as Release3AAcceptanceReport;
+  return verifyRelease3AAcceptanceWithRuntime({
+    manifest,
+    manifestPath,
+    outputPath,
+    mode: "verify",
+    arbitratorMode: "contract",
+    publicClient,
+    clientWallet,
+    workerWallet,
+    report,
+  });
 }
 
 export async function runRelease3AAcceptance(
