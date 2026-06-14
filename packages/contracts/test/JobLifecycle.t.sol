@@ -236,6 +236,7 @@ contract JobLifecycleTest is Test {
 
         assertFalse(manager.verifyResult(jobId));
         assertEq(uint256(registry.getJob(jobId).state), uint256(JobTypes.JobState.Disputed));
+        assertEq(manager.rejectedAt(jobId), block.timestamp);
         assertEq(token.balanceOf(address(vault)), 1_075 ether);
         assertEq(vault.outstandingLiability(address(token)), 1_075 ether);
         assertFalse(vault.isFinalized(jobId));

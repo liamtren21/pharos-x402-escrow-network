@@ -35,11 +35,28 @@ contract JobManager is ReentrancyGuard, EIP712 {
     ReceiptRegistry public immutable receipts;
     address public immutable treasury;
 
+    mapping(bytes32 jobId => JobTypes.Dispute dispute) private disputes;
     mapping(bytes32 jobId => bytes32 resultHash) public resultHashes;
     mapping(bytes32 jobId => bytes32 evidenceHash) public evidenceHashes;
     mapping(bytes32 jobId => uint256 verifiedAt) public verifiedAt;
+    mapping(bytes32 jobId => uint256 timestamp) public rejectedAt;
     mapping(bytes32 jobId => bool accepted) public assignmentAccepted;
     mapping(address client => uint256 nonce) public createJobNonce;
+
+    event DisputeOpened(
+        bytes32 indexed jobId,
+        address indexed openedBy,
+        bytes32 indexed claimHash,
+        bytes32 evidenceHash,
+        string evidenceURI,
+        uint64 resolutionDeadline
+    );
+    event DisputeEvidenceAdded(
+        bytes32 indexed jobId,
+        address indexed submittedBy,
+        bytes32 indexed evidenceHash,
+        string evidenceURI
+    );
 
     constructor(address treasury_) EIP712("Pharos x402 Escrow Network", "1") {
         if (treasury_ == address(0)) {
@@ -198,8 +215,91 @@ contract JobManager is ReentrancyGuard, EIP712 {
             registry.setState(jobId, JobTypes.JobState.Verifying);
             verifiedAt[jobId] = block.timestamp;
         } else {
+            rejectedAt[jobId] = block.timestamp;
             registry.setState(jobId, JobTypes.JobState.Disputed);
         }
+    }
+
+    function getDispute(bytes32 jobId) external view returns (JobTypes.Dispute memory) {
+        JobTypes.Dispute memory dispute = disputes[jobId];
+        if (dispute.openedBy == address(0)) {
+            revert ProtocolErrors.UnknownDispute(jobId);
+        }
+        return dispute;
+    }
+
+    function openDispute(
+        bytes32 jobId,
+        bytes32 claimHash,
+        bytes32 evidenceHash,
+        string calldata evidenceURI
+    ) external nonReentrant {
+        JobTypes.Job memory job = registry.getJob(jobId);
+        _onlyParty(job);
+        if (claimHash == bytes32(0) || evidenceHash == bytes32(0) || bytes(evidenceURI).length == 0) {
+            revert ProtocolErrors.InvalidEvidence();
+        }
+        if (disputes[jobId].openedBy != address(0)) {
+            revert ProtocolErrors.DuplicateDispute(jobId);
+        }
+
+        uint256 challengeDeadline;
+        if (job.state == JobTypes.JobState.Verifying) {
+            challengeDeadline = verifiedAt[jobId] + job.terms.challengeDeadlineSeconds;
+        } else if (job.state == JobTypes.JobState.Disputed && rejectedAt[jobId] != 0) {
+            challengeDeadline = rejectedAt[jobId] + job.terms.challengeDeadlineSeconds;
+        } else {
+            revert ProtocolErrors.InvalidState(job.state);
+        }
+        if (block.timestamp > challengeDeadline) {
+            revert ProtocolErrors.DeadlinePassed(challengeDeadline);
+        }
+
+        uint256 resolutionDeadline = block.timestamp + job.terms.challengeDeadlineSeconds;
+        if (resolutionDeadline > type(uint64).max) {
+            revert ProtocolErrors.InvalidValue();
+        }
+        disputes[jobId] = JobTypes.Dispute({
+            openedBy: msg.sender,
+            openedAt: uint64(block.timestamp),
+            resolutionDeadline: uint64(resolutionDeadline),
+            claimHash: claimHash,
+            evidenceHash: evidenceHash,
+            evidenceURI: evidenceURI,
+            resolved: false
+        });
+        if (job.state == JobTypes.JobState.Verifying) {
+            registry.setState(jobId, JobTypes.JobState.Disputed);
+        }
+        emit DisputeOpened(
+            jobId,
+            msg.sender,
+            claimHash,
+            evidenceHash,
+            evidenceURI,
+            uint64(resolutionDeadline)
+        );
+    }
+
+    function addDisputeEvidence(bytes32 jobId, bytes32 evidenceHash, string calldata evidenceURI)
+        external
+        nonReentrant
+    {
+        JobTypes.Job memory job = registry.getJob(jobId);
+        _onlyParty(job);
+        JobTypes.Dispute storage dispute = disputes[jobId];
+        if (dispute.openedBy == address(0)) {
+            revert ProtocolErrors.UnknownDispute(jobId);
+        }
+        if (dispute.resolved) {
+            revert ProtocolErrors.DisputeAlreadyResolved(jobId);
+        }
+        if (evidenceHash == bytes32(0) || bytes(evidenceURI).length == 0) {
+            revert ProtocolErrors.InvalidEvidence();
+        }
+        dispute.evidenceHash = evidenceHash;
+        dispute.evidenceURI = evidenceURI;
+        emit DisputeEvidenceAdded(jobId, msg.sender, evidenceHash, evidenceURI);
     }
 
     function acceptResult(bytes32 jobId) external nonReentrant {
@@ -322,6 +422,12 @@ contract JobManager is ReentrancyGuard, EIP712 {
 
     function _onlyWorker(JobTypes.Job memory job) private view {
         if (msg.sender != job.worker) {
+            revert ProtocolErrors.Unauthorized(msg.sender);
+        }
+    }
+
+    function _onlyParty(JobTypes.Job memory job) private view {
+        if (msg.sender != job.client && msg.sender != job.worker) {
             revert ProtocolErrors.Unauthorized(msg.sender);
         }
     }
