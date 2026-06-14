@@ -1,4 +1,4 @@
-import { isAddress, zeroAddress, type Address } from "viem";
+import { isAddress, isHash, zeroAddress, type Address, type Hash } from "viem";
 import { z } from "zod";
 
 import {
@@ -13,17 +13,76 @@ const publicAddressSchema = z.custom<Address>(
   "Expected a non-zero EVM address",
 );
 
+const nonZeroHashSchema = z.custom<Hash>(
+  (value) =>
+    typeof value === "string"
+    && isHash(value)
+    && value !== "0x0000000000000000000000000000000000000000000000000000000000000000",
+  "Expected a non-zero hash",
+);
+
 const addressRecord = <T extends z.ZodRawShape>(shape: T) =>
   z.strictObject(shape);
 
-export const deploymentManifestSchema = z.strictObject({
-  chain: z.strictObject({
-    network: z.literal(ATLANTIC_NETWORK),
-    id: z.literal(ATLANTIC_CHAIN_ID),
-    name: z.literal("Pharos Atlantic"),
-    rpcUrl: z.literal(ATLANTIC_RPC_URL),
-    explorerUrl: z.literal(ATLANTIC_EXPLORER_URL),
+const atlanticChainSchema = z.strictObject({
+  network: z.literal(ATLANTIC_NETWORK),
+  id: z.literal(ATLANTIC_CHAIN_ID),
+  name: z.literal("Pharos Atlantic"),
+  rpcUrl: z.literal(ATLANTIC_RPC_URL),
+  explorerUrl: z.literal(ATLANTIC_EXPLORER_URL),
+});
+
+const publicHttpsUrlSchema = z
+  .url()
+  .refine((value) => new URL(value).protocol === "https:", "Expected an HTTPS URL");
+
+const safeDeploymentIdSchema = z
+  .string()
+  .regex(
+    /^[a-zA-Z][a-zA-Z0-9_-]*$/,
+    "Deployment ID must start with a letter and contain only letters, numbers, dashes, or underscores",
+  );
+
+const release3AHashBundleSchema = z.strictObject({
+  arbitrator: nonZeroHashSchema,
+  core: z.strictObject({
+    manager: nonZeroHashSchema,
+    registry: nonZeroHashSchema,
+    vault: nonZeroHashSchema,
+    receipts: nonZeroHashSchema,
   }),
+  modules: z.strictObject({
+    assignment: nonZeroHashSchema,
+    payment: nonZeroHashSchema,
+    verifier: nonZeroHashSchema,
+    dispute: nonZeroHashSchema,
+    bond: nonZeroHashSchema,
+    fee: nonZeroHashSchema,
+  }),
+  tokens: z.strictObject({
+    mock: nonZeroHashSchema,
+  }),
+});
+
+const release3ADeploymentTxHashBundleSchema = z.strictObject({
+  core: z.strictObject({
+    manager: nonZeroHashSchema,
+  }),
+  modules: z.strictObject({
+    assignment: nonZeroHashSchema,
+    payment: nonZeroHashSchema,
+    verifier: nonZeroHashSchema,
+    dispute: nonZeroHashSchema,
+    bond: nonZeroHashSchema,
+    fee: nonZeroHashSchema,
+  }),
+  tokens: z.strictObject({
+    mock: nonZeroHashSchema,
+  }),
+});
+
+export const deploymentManifestSchema = z.strictObject({
+  chain: atlanticChainSchema,
   serviceWallet: publicAddressSchema,
   core: addressRecord({
     manager: publicAddressSchema,
@@ -45,6 +104,67 @@ export const deploymentManifestSchema = z.strictObject({
 });
 
 export type DeploymentManifest = z.infer<typeof deploymentManifestSchema>;
+
+export const release2DeploymentManifestSchema = z.strictObject({
+  chain: atlanticChainSchema,
+  release1: addressRecord({
+    manager: publicAddressSchema,
+    registry: publicAddressSchema,
+    vault: publicAddressSchema,
+    receipts: publicAddressSchema,
+  }),
+  release2: addressRecord({
+    agents: publicAddressSchema,
+    reputation: publicAddressSchema,
+  }),
+  deploymentBlock: z.number().int().positive(),
+  services: z.strictObject({
+    workerUrl: publicHttpsUrlSchema,
+    supabaseUrl: publicHttpsUrlSchema,
+    walrus: z.strictObject({
+      network: z.literal("testnet"),
+      aggregatorUrl: publicHttpsUrlSchema,
+      publisherUrl: publicHttpsUrlSchema,
+    }),
+  }),
+});
+
+export type Release2DeploymentManifest = z.infer<
+  typeof release2DeploymentManifestSchema
+>;
+
+export const release3ADeploymentManifestSchema = z.strictObject({
+  chain: atlanticChainSchema,
+  deploymentId: safeDeploymentIdSchema,
+  deploymentBlock: z.number().int().positive(),
+  deployer: publicAddressSchema,
+  serviceWallet: publicAddressSchema,
+  treasury: publicAddressSchema,
+  arbitrator: publicAddressSchema,
+  core: addressRecord({
+    manager: publicAddressSchema,
+    registry: publicAddressSchema,
+    vault: publicAddressSchema,
+    receipts: publicAddressSchema,
+  }),
+  modules: addressRecord({
+    assignment: publicAddressSchema,
+    payment: publicAddressSchema,
+    verifier: publicAddressSchema,
+    dispute: publicAddressSchema,
+    bond: publicAddressSchema,
+    fee: publicAddressSchema,
+  }),
+  tokens: addressRecord({
+    mock: publicAddressSchema,
+  }),
+  bytecodeHashes: release3AHashBundleSchema.optional(),
+  deploymentTxHashes: release3ADeploymentTxHashBundleSchema.optional(),
+});
+
+export type Release3ADeploymentManifest = z.infer<
+  typeof release3ADeploymentManifestSchema
+>;
 
 const secretLikeName = /(private|secret|key)/i;
 
@@ -70,4 +190,26 @@ export function parseDeploymentManifest(value: unknown): DeploymentManifest {
 
 export function stringifyDeploymentManifest(value: unknown): string {
   return `${JSON.stringify(parseDeploymentManifest(value), null, 2)}\n`;
+}
+
+export function parseRelease2DeploymentManifest(
+  value: unknown,
+): Release2DeploymentManifest {
+  rejectSecretLikeProperties(value);
+  return release2DeploymentManifestSchema.parse(value);
+}
+
+export function stringifyRelease2DeploymentManifest(value: unknown): string {
+  return `${JSON.stringify(parseRelease2DeploymentManifest(value), null, 2)}\n`;
+}
+
+export function parseRelease3ADeploymentManifest(
+  value: unknown,
+): Release3ADeploymentManifest {
+  rejectSecretLikeProperties(value);
+  return release3ADeploymentManifestSchema.parse(value);
+}
+
+export function stringifyRelease3ADeploymentManifest(value: unknown): string {
+  return `${JSON.stringify(parseRelease3ADeploymentManifest(value), null, 2)}\n`;
 }
