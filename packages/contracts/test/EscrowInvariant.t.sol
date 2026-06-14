@@ -24,12 +24,13 @@ contract InvariantDisputeModule is IDisputeModule {
         return 1;
     }
 
-    function rule(bytes32, JobTypes.Job calldata)
+    function getRuling(bytes32)
         external
         pure
-        returns (JobTypes.DisputeRuling memory)
+        returns (JobTypes.DisputeRuling memory ruling, bool exists)
     {
-        return JobTypes.DisputeRuling(address(0), 0, 0, bytes32(0));
+        ruling = JobTypes.DisputeRuling(0, 0, 0, 0, bytes32(0));
+        exists = false;
     }
 }
 

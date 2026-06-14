@@ -85,6 +85,16 @@ library JobTypes {
         uint256 workerBond;
     }
 
+    struct Dispute {
+        address openedBy;
+        uint64 openedAt;
+        uint64 resolutionDeadline;
+        bytes32 claimHash;
+        bytes32 evidenceHash;
+        string evidenceURI;
+        bool resolved;
+    }
+
     struct SettlementReceipt {
         bytes32 jobId;
         JobState terminalState;
@@ -95,12 +105,17 @@ library JobTypes {
         bytes32 resultHash;
         bytes32 evidenceHash;
         uint64 timestamp;
+        bytes32 disputeClaimHash;
+        bytes32 disputeEvidenceHash;
+        bytes32 rulingHash;
+        bytes32 settlementHash;
     }
 
     struct DisputeRuling {
-        address paymentRecipient;
         uint16 clientAwardBps;
         uint16 workerAwardBps;
+        uint16 clientBondSlashBps;
+        uint16 workerBondSlashBps;
         bytes32 rulingHash;
     }
 }

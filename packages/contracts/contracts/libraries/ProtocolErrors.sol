@@ -33,4 +33,13 @@ library ProtocolErrors {
     error InvalidNonce(address signer, uint256 expected, uint256 actual);
     error DuplicateReceipt(bytes32 jobId);
     error UnknownReceipt(bytes32 jobId);
+    error DuplicateDispute(bytes32 jobId);
+    error UnknownDispute(bytes32 jobId);
+    error DisputeAlreadyResolved(bytes32 jobId);
+    error InvalidEvidence();
+    error InvalidBps(uint256 value);
+    error InvalidRuling(bytes32 jobId);
+    error MissingRuling(bytes32 jobId);
+    error RulingAlreadySubmitted(bytes32 jobId);
+    error ResolutionWindowExpired(uint256 deadline);
 }

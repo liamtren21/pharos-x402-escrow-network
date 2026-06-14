@@ -264,7 +264,11 @@ contract JobManager is ReentrancyGuard, EIP712 {
                 workerBond: job.terms.workerBond,
                 resultHash: resultHashes[jobId],
                 evidenceHash: evidenceHashes[jobId],
-                timestamp: uint64(block.timestamp)
+                timestamp: uint64(block.timestamp),
+                disputeClaimHash: bytes32(0),
+                disputeEvidenceHash: bytes32(0),
+                rulingHash: bytes32(0),
+                settlementHash: bytes32(0)
             })
         );
     }

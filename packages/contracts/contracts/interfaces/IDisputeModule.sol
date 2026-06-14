@@ -5,8 +5,8 @@ import {IProtocolModule} from "./IProtocolModule.sol";
 import {JobTypes} from "../libraries/JobTypes.sol";
 
 interface IDisputeModule is IProtocolModule {
-    function rule(bytes32 jobId, JobTypes.Job calldata job)
+    function getRuling(bytes32 jobId)
         external
         view
-        returns (JobTypes.DisputeRuling memory);
+        returns (JobTypes.DisputeRuling memory ruling, bool exists);
 }

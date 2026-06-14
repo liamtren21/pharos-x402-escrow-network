@@ -16,16 +16,18 @@ contract DesignatedDispute is IDisputeModule {
         return MODULE_VERSION;
     }
 
-    function rule(bytes32, JobTypes.Job calldata)
+    function getRuling(bytes32)
         external
         pure
-        returns (JobTypes.DisputeRuling memory)
+        returns (JobTypes.DisputeRuling memory ruling, bool exists)
     {
-        return JobTypes.DisputeRuling({
-            paymentRecipient: address(0),
+        ruling = JobTypes.DisputeRuling({
             clientAwardBps: 0,
             workerAwardBps: 0,
+            clientBondSlashBps: 0,
+            workerBondSlashBps: 0,
             rulingHash: bytes32(0)
         });
+        exists = false;
     }
 }

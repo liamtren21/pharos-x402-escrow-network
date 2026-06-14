@@ -52,7 +52,7 @@ contract ReceiptRegistryTest is Test {
         registry.recordReceipt(JOB_ID, _receipt());
         assertEq(
             registry.receiptHash(JOB_ID),
-            0x5e5502a68d2ba692248b8a6b38c39e40c4a280e5f6f949815358f2ad68f3c544
+            0x2a0d5a907029ee163ad7346e827c3ea227a1a8aead454fc2766c426e902a8601
         );
     }
 
@@ -77,7 +77,11 @@ contract ReceiptRegistryTest is Test {
             workerBond: 25,
             resultHash: bytes32(uint256(0x2222222222222222222222222222222222222222222222222222222222222222)),
             evidenceHash: bytes32(uint256(0x3333333333333333333333333333333333333333333333333333333333333333)),
-            timestamp: 1_700_000_000
+            timestamp: 1_700_000_000,
+            disputeClaimHash: bytes32(0),
+            disputeEvidenceHash: bytes32(0),
+            rulingHash: bytes32(0),
+            settlementHash: bytes32(0)
         });
     }
 }
