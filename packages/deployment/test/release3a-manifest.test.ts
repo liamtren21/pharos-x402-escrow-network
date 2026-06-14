@@ -23,8 +23,14 @@ const baseManifest: Release3ADeploymentManifest = {
   deploymentBlock: 123456,
   deployer: address("1"),
   serviceWallet: address("2"),
-  treasury: address("3"),
-  arbitrator: address("4"),
+  constructor: {
+    treasury: address("3"),
+    arbitrator: address("4"),
+    selectedWorker: address("2"),
+    expectedArtifactHash: hash("d"),
+    clientBondBps: 500,
+    workerBondBps: 250,
+  },
   core: {
     manager: address("5"),
     registry: address("6"),
@@ -115,20 +121,59 @@ describe("Release 3A deployment manifest", () => {
 
   it("rejects zero and invalid public addresses", () => {
     for (const invalid of [
-      { ...baseManifest, treasury: address("0") },
-      { ...baseManifest, arbitrator: "not-an-address" },
+      {
+        ...baseManifest,
+        constructor: { ...baseManifest.constructor, treasury: address("0") },
+      },
+      {
+        ...baseManifest,
+        constructor: { ...baseManifest.constructor, arbitrator: "not-an-address" },
+      },
+      {
+        ...baseManifest,
+        constructor: { ...baseManifest.constructor, selectedWorker: address("0") },
+      },
     ]) {
       expect(() => parseRelease3ADeploymentManifest(invalid)).toThrow();
     }
   });
 
-  it("rejects missing required fields", () => {
-    const { modules, ...manifest } = baseManifest;
-    expect(() => parseRelease3ADeploymentManifest(manifest)).toThrow();
+  it("rejects missing or invalid constructor config", () => {
+    const { constructor: _constructor, ...withoutConstructor } = baseManifest;
+    expect(() => parseRelease3ADeploymentManifest(withoutConstructor)).toThrow();
+    const { selectedWorker: _selectedWorker, ...withoutSelectedWorker } =
+      baseManifest.constructor;
     expect(() =>
       parseRelease3ADeploymentManifest({
         ...baseManifest,
-        modules: { ...baseManifest.modules, fee: undefined as never },
+        constructor: withoutSelectedWorker as typeof baseManifest.constructor,
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRelease3ADeploymentManifest({
+        ...baseManifest,
+        constructor: {
+          ...baseManifest.constructor,
+          expectedArtifactHash: "0x0000000000000000000000000000000000000000000000000000000000000000",
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRelease3ADeploymentManifest({
+        ...baseManifest,
+        constructor: {
+          ...baseManifest.constructor,
+          clientBondBps: 400,
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      parseRelease3ADeploymentManifest({
+        ...baseManifest,
+        constructor: {
+          ...baseManifest.constructor,
+          workerBondBps: 300,
+        },
       }),
     ).toThrow();
   });

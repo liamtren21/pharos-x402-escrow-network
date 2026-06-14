@@ -83,6 +83,82 @@ async function main(): Promise<void> {
       outputs: [{ type: "address" }],
     },
   ] as const;
+  const assignmentAbi = [
+    {
+      type: "function",
+      name: "selectedWorker",
+      stateMutability: "view",
+      inputs: [],
+      outputs: [{ type: "address" }],
+    },
+    {
+      type: "function",
+      name: "moduleType",
+      stateMutability: "pure",
+      inputs: [],
+      outputs: [{ type: "bytes32" }],
+    },
+    {
+      type: "function",
+      name: "moduleVersion",
+      stateMutability: "pure",
+      inputs: [],
+      outputs: [{ type: "uint32" }],
+    },
+  ] as const;
+  const verifierAbi = [
+    {
+      type: "function",
+      name: "expectedArtifactHash",
+      stateMutability: "view",
+      inputs: [],
+      outputs: [{ type: "bytes32" }],
+    },
+    {
+      type: "function",
+      name: "moduleType",
+      stateMutability: "pure",
+      inputs: [],
+      outputs: [{ type: "bytes32" }],
+    },
+    {
+      type: "function",
+      name: "moduleVersion",
+      stateMutability: "pure",
+      inputs: [],
+      outputs: [{ type: "uint32" }],
+    },
+  ] as const;
+  const bondAbi = [
+    {
+      type: "function",
+      name: "clientBondBps",
+      stateMutability: "view",
+      inputs: [],
+      outputs: [{ type: "uint16" }],
+    },
+    {
+      type: "function",
+      name: "workerBondBps",
+      stateMutability: "view",
+      inputs: [],
+      outputs: [{ type: "uint16" }],
+    },
+    {
+      type: "function",
+      name: "moduleType",
+      stateMutability: "pure",
+      inputs: [],
+      outputs: [{ type: "bytes32" }],
+    },
+    {
+      type: "function",
+      name: "moduleVersion",
+      stateMutability: "pure",
+      inputs: [],
+      outputs: [{ type: "uint32" }],
+    },
+  ] as const;
   const moduleAbi = [
     {
       type: "function",
@@ -110,7 +186,7 @@ async function main(): Promise<void> {
   ] as const;
 
   const contractAddresses = {
-    arbitrator: manifest.arbitrator,
+    arbitrator: manifest.constructor.arbitrator,
     manager: manifest.core.manager,
     registry: manifest.core.registry,
     vault: manifest.core.vault,
@@ -141,6 +217,10 @@ async function main(): Promise<void> {
     managerReceipts,
     managerTreasury,
     disputeArbitrator,
+    assignmentWorker,
+    verifierExpectedArtifactHash,
+    bondClientBondBps,
+    bondWorkerBondBps,
     assignmentType,
     assignmentVersion,
     paymentType,
@@ -175,18 +255,38 @@ async function main(): Promise<void> {
       functionName: "treasury",
     }),
     client.readContract({
+      address: manifest.modules.assignment,
+      abi: assignmentAbi,
+      functionName: "selectedWorker",
+    }),
+    client.readContract({
+      address: manifest.modules.verifier,
+      abi: verifierAbi,
+      functionName: "expectedArtifactHash",
+    }),
+    client.readContract({
+      address: manifest.modules.bond,
+      abi: bondAbi,
+      functionName: "clientBondBps",
+    }),
+    client.readContract({
+      address: manifest.modules.bond,
+      abi: bondAbi,
+      functionName: "workerBondBps",
+    }),
+    client.readContract({
       address: manifest.modules.dispute,
       abi: disputeAbi,
       functionName: "arbitrator",
     }),
     client.readContract({
       address: manifest.modules.assignment,
-      abi: moduleAbi,
+      abi: assignmentAbi,
       functionName: "moduleType",
     }),
     client.readContract({
       address: manifest.modules.assignment,
-      abi: moduleAbi,
+      abi: assignmentAbi,
       functionName: "moduleVersion",
     }),
     client.readContract({
@@ -201,12 +301,12 @@ async function main(): Promise<void> {
     }),
     client.readContract({
       address: manifest.modules.verifier,
-      abi: moduleAbi,
+      abi: verifierAbi,
       functionName: "moduleType",
     }),
     client.readContract({
       address: manifest.modules.verifier,
-      abi: moduleAbi,
+      abi: verifierAbi,
       functionName: "moduleVersion",
     }),
     client.readContract({
@@ -221,12 +321,12 @@ async function main(): Promise<void> {
     }),
     client.readContract({
       address: manifest.modules.bond,
-      abi: moduleAbi,
+      abi: bondAbi,
       functionName: "moduleType",
     }),
     client.readContract({
       address: manifest.modules.bond,
-      abi: moduleAbi,
+      abi: bondAbi,
       functionName: "moduleVersion",
     }),
     client.readContract({
@@ -250,11 +350,23 @@ async function main(): Promise<void> {
   if (getAddress(managerReceipts) !== getAddress(manifest.core.receipts)) {
     throw new Error("JobManager receipts mismatch");
   }
-  if (getAddress(managerTreasury) !== getAddress(manifest.treasury)) {
+  if (getAddress(managerTreasury) !== getAddress(manifest.constructor.treasury)) {
     throw new Error("JobManager treasury mismatch");
   }
-  if (getAddress(disputeArbitrator) !== getAddress(manifest.arbitrator)) {
+  if (getAddress(disputeArbitrator) !== getAddress(manifest.constructor.arbitrator)) {
     throw new Error("MultisigDispute arbitrator mismatch");
+  }
+  if (getAddress(assignmentWorker) !== getAddress(manifest.constructor.selectedWorker)) {
+    throw new Error("DirectHireAssignment selectedWorker mismatch");
+  }
+  if (String(verifierExpectedArtifactHash) !== manifest.constructor.expectedArtifactHash) {
+    throw new Error("StaticContentVerifier expectedArtifactHash mismatch");
+  }
+  if (Number(bondClientBondBps) !== manifest.constructor.clientBondBps) {
+    throw new Error("FlatBond clientBondBps mismatch");
+  }
+  if (Number(bondWorkerBondBps) !== manifest.constructor.workerBondBps) {
+    throw new Error("FlatBond workerBondBps mismatch");
   }
 
   const expectedTypes = {

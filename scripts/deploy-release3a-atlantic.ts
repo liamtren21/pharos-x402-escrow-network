@@ -42,7 +42,8 @@ try {
 const safeDeploymentId = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const defaultDeploymentId = "atlantic-release-3a";
 const zeroHash = "0x0000000000000000000000000000000000000000000000000000000000000000";
-const publicDemoResultHash = "0x1111111111111111111111111111111111111111111111111111111111111111";
+const clientBondBps = 500;
+const workerBondBps = 250;
 
 function resolveDeploymentId(value: string | undefined): string {
   const deploymentId = value ?? defaultDeploymentId;
@@ -125,7 +126,7 @@ async function main(): Promise<void> {
   );
   const expectedResultHash = requireHash(
     "PHAROS_EXPECTED_ARTIFACT_HASH",
-    process.env.PHAROS_EXPECTED_ARTIFACT_HASH ?? publicDemoResultHash,
+    process.env.PHAROS_EXPECTED_ARTIFACT_HASH,
   );
   const deploymentId = resolveDeploymentId(
     process.env.PHAROS_RELEASE3_DEPLOYMENT_ID ?? process.env.PHAROS_DEPLOYMENT_ID,
@@ -321,8 +322,14 @@ async function main(): Promise<void> {
     deploymentBlock: Number(await publicClient.getBlockNumber()),
     deployer: account.address,
     serviceWallet: account.address,
-    treasury,
-    arbitrator: getAddress(disputeArbitrator),
+    constructor: {
+      treasury,
+      arbitrator: getAddress(disputeArbitrator),
+      selectedWorker: worker,
+      expectedArtifactHash: expectedResultHash,
+      clientBondBps,
+      workerBondBps,
+    },
     core: {
       manager,
       registry: getAddress(registryAddress),

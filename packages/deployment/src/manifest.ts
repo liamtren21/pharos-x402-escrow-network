@@ -90,6 +90,17 @@ const release3ADeploymentTxHashBundleSchema = z.strictObject({
   }),
 });
 
+export const release3AConstructorSchema = z.strictObject({
+  treasury: publicAddressSchema,
+  arbitrator: publicAddressSchema,
+  selectedWorker: publicAddressSchema,
+  expectedArtifactHash: nonZeroHashSchema,
+  clientBondBps: z.literal(500),
+  workerBondBps: z.literal(250),
+});
+
+export type Release3AConstructor = z.infer<typeof release3AConstructorSchema>;
+
 export const deploymentManifestSchema = z.strictObject({
   chain: atlanticChainSchema,
   serviceWallet: publicAddressSchema,
@@ -148,8 +159,7 @@ export const release3ADeploymentManifestSchema = z.strictObject({
   deploymentBlock: z.number().int().positive(),
   deployer: publicAddressSchema,
   serviceWallet: publicAddressSchema,
-  treasury: publicAddressSchema,
-  arbitrator: publicAddressSchema,
+  constructor: release3AConstructorSchema,
   core: addressRecord({
     manager: publicAddressSchema,
     registry: publicAddressSchema,
