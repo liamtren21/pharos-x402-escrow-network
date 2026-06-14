@@ -43,6 +43,15 @@ const safeDeploymentIdSchema = z
     "Deployment ID must start with a letter and contain only letters, numbers, dashes, or underscores",
   );
 
+export const DEFAULT_RELEASE3A_MANIFEST_PATH = "deployments/atlantic-release3a.json";
+
+const safeRelease3AManifestPathSchema = z
+  .string()
+  .regex(
+    /^deployments\/[A-Za-z0-9._-]+\.json$/,
+    "Expected a relative deployments/*.json path",
+  );
+
 const release3AHashBundleSchema = z.strictObject({
   arbitrator: nonZeroHashSchema,
   core: z.strictObject({
@@ -165,6 +174,12 @@ export const release3ADeploymentManifestSchema = z.strictObject({
 export type Release3ADeploymentManifest = z.infer<
   typeof release3ADeploymentManifestSchema
 >;
+
+export function resolveRelease3AManifestPath(value?: string): string {
+  return safeRelease3AManifestPathSchema.parse(
+    value ?? DEFAULT_RELEASE3A_MANIFEST_PATH,
+  );
+}
 
 const secretLikeName = /(private|secret|key)/i;
 

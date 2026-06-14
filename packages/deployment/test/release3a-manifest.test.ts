@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_RELEASE3A_MANIFEST_PATH,
   parseRelease3ADeploymentManifest,
+  resolveRelease3AManifestPath,
   stringifyRelease3ADeploymentManifest,
   type Release3ADeploymentManifest,
 } from "../src/index.js";
@@ -90,6 +92,25 @@ describe("Release 3A deployment manifest", () => {
     const { bytecodeHashes, deploymentTxHashes, ...manifest } = baseManifest;
 
     expect(parseRelease3ADeploymentManifest(manifest)).toEqual(manifest);
+  });
+
+  it("defaults the public manifest path independently of deployment id", () => {
+    expect(DEFAULT_RELEASE3A_MANIFEST_PATH).toBe("deployments/atlantic-release3a.json");
+    expect(resolveRelease3AManifestPath()).toBe(DEFAULT_RELEASE3A_MANIFEST_PATH);
+    expect(resolveRelease3AManifestPath("deployments/custom-release3a.json")).toBe(
+      "deployments/custom-release3a.json",
+    );
+  });
+
+  it("rejects unsafe manifest path overrides", () => {
+    for (const invalid of [
+      "../atlantic-release3a.json",
+      "/tmp/atlantic-release3a.json",
+      "deployments/../atlantic-release3a.json",
+      "deployments/release3a.txt",
+    ]) {
+      expect(() => resolveRelease3AManifestPath(invalid)).toThrow();
+    }
   });
 
   it("rejects zero and invalid public addresses", () => {

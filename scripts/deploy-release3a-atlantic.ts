@@ -27,6 +27,7 @@ import {
   getPharosAtlanticConfig,
   parseRelease3ADeploymentManifest,
   pharosAtlantic,
+  resolveRelease3AManifestPath,
   stringifyRelease3ADeploymentManifest,
   type Release3ADeploymentManifest,
 } from "../packages/deployment/src/index.js";
@@ -178,6 +179,7 @@ async function main(): Promise<void> {
       {
         env: {
           ...process.env,
+          PHAROS_ATLANTIC_RPC_URL: rpcUrl,
           PHAROS_DEPLOYER_PRIVATE_KEY: privateKey,
         },
         stdio: "inherit",
@@ -376,10 +378,11 @@ async function main(): Promise<void> {
     },
   };
 
-  const outputPath = resolve("deployments/atlantic-release3a.json");
+  const manifestPath = resolveRelease3AManifestPath(process.env.PHAROS_RELEASE3_MANIFEST_PATH);
+  const outputPath = resolve(manifestPath);
   writeFileAtomic(outputPath, stringifyRelease3ADeploymentManifest(manifest));
   parseRelease3ADeploymentManifest(JSON.parse(readFileSync(outputPath, "utf8")));
-  console.log(`Wrote Release 3A Atlantic deployment manifest to ${outputPath}`);
+  console.log(`Wrote Release 3A Atlantic deployment manifest to ${manifestPath}`);
 }
 
 main().catch((error: unknown) => {

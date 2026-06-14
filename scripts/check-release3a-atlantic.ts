@@ -17,29 +17,13 @@ import {
   getPharosAtlanticConfig,
   parseRelease3ADeploymentManifest,
   pharosAtlantic,
+  resolveRelease3AManifestPath,
 } from "../packages/deployment/src/index.js";
 
 try {
   loadEnvFile(".env");
 } catch (error) {
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-}
-
-const safeDeploymentId = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
-const defaultDeploymentId = "atlantic-release-3a";
-
-function resolveDeploymentId(value: string | undefined): string {
-  const deploymentId = value ?? defaultDeploymentId;
-  if (!safeDeploymentId.test(deploymentId)) {
-    throw new Error(
-      "PHAROS_RELEASE3_DEPLOYMENT_ID must start with a letter and contain only letters, numbers, dashes, or underscores",
-    );
-  }
-  return deploymentId;
-}
-
-function requireManifestPath(value: string | undefined, deploymentId: string): string {
-  return resolve(value ?? `deployments/${deploymentId}.json`);
 }
 
 function codeHash(code: `0x${string}` | undefined): Hash {
@@ -50,16 +34,14 @@ function codeHash(code: `0x${string}` | undefined): Hash {
 }
 
 async function main(): Promise<void> {
-  const deploymentId = resolveDeploymentId(
-    process.env.PHAROS_RELEASE3_DEPLOYMENT_ID ?? process.env.PHAROS_DEPLOYMENT_ID,
-  );
-  const manifestPath = requireManifestPath(process.env.PHAROS_DEPLOYMENT_FILE, deploymentId);
-  if (!existsSync(manifestPath)) {
+  const manifestPath = resolveRelease3AManifestPath(process.env.PHAROS_RELEASE3_MANIFEST_PATH);
+  const manifestFilePath = resolve(manifestPath);
+  if (!existsSync(manifestFilePath)) {
     throw new Error(`Release 3A deployment manifest not found: ${manifestPath}`);
   }
 
   const manifest = parseRelease3ADeploymentManifest(
-    JSON.parse(readFileSync(manifestPath, "utf8")),
+    JSON.parse(readFileSync(manifestFilePath, "utf8")),
   );
   const { chainId, rpcUrl } = getPharosAtlanticConfig(process.env);
   const client = createPublicClient({ chain: pharosAtlantic, transport: http(rpcUrl) });
