@@ -26,6 +26,7 @@ const env = {
   PHAROS_CHAIN_ID: "688689",
   PHAROS_RPC_URL: "https://rpc.example",
   RELEASE2_DEPLOYMENT_BLOCK: "100",
+  RELEASE3A_DEPLOYMENT_BLOCK: "101",
   AGENT_REGISTRY_ADDRESS: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   REPUTATION_REGISTRY_ADDRESS: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   JOB_MANAGER_ADDRESS: "0x1111111111111111111111111111111111111111",
@@ -373,10 +374,20 @@ describe("Release 2 gateway", () => {
       const requestUrl = input instanceof URL ? input : new URL(String(input));
       if (requestUrl.origin === env.SUPABASE_URL) {
         if (requestUrl.pathname.endsWith("/indexer_checkpoints")) {
+          if (requestUrl.searchParams.get("indexer_name") === "eq.release2") {
+            return Response.json([
+              {
+                indexer_name: "release2",
+                deployment_block: 100,
+                next_block: 289,
+                last_block_hash: null,
+              },
+            ]);
+          }
           return Response.json([
             {
-              indexer_name: "release2",
-              deployment_block: 100,
+              indexer_name: "release3a",
+              deployment_block: 101,
               next_block: 101,
               last_block_hash: null,
             },
@@ -400,8 +411,6 @@ describe("Release 2 gateway", () => {
       }
       if (body.method === "eth_getLogs") {
         expect(body.params[0].address).toEqual([
-          env.AGENT_REGISTRY_ADDRESS,
-          env.REPUTATION_REGISTRY_ADDRESS,
           env.JOB_MANAGER_ADDRESS,
           env.MULTISIG_DISPUTE_ADDRESS,
         ]);

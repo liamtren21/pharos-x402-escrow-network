@@ -2,6 +2,7 @@ export interface Env {
   PHAROS_CHAIN_ID: string;
   PHAROS_RPC_URL: string;
   RELEASE2_DEPLOYMENT_BLOCK: string;
+  RELEASE3A_DEPLOYMENT_BLOCK: string;
   AGENT_REGISTRY_ADDRESS: string;
   REPUTATION_REGISTRY_ADDRESS: string;
   JOB_MANAGER_ADDRESS: string;

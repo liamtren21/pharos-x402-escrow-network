@@ -1,0 +1,74 @@
+{
+  "chain": {
+    "network": "pharos_atlantic",
+    "id": 688689,
+    "name": "Pharos Atlantic",
+    "rpcUrl": "https://atlantic.dplabs-internal.com",
+    "explorerUrl": "https://atlantic.pharosscan.xyz"
+  },
+  "deploymentId": "atlantic-release-3a-roles",
+  "deploymentBlock": 24234817,
+  "deployer": "0xB303b661EFDe5718d826D36E631bb75A39706574",
+  "serviceWallet": "0xB303b661EFDe5718d826D36E631bb75A39706574",
+  "constructor": {
+    "treasury": "0xB303b661EFDe5718d826D36E631bb75A39706574",
+    "arbitrator": "0x2CF2BE8716bF36182292ae8998bAC6c837C27e90",
+    "selectedWorker": "0x07aE6a992aF89327Be1833327FABd2C61a9De691",
+    "expectedArtifactHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "clientBondBps": 500,
+    "workerBondBps": 250
+  },
+  "core": {
+    "manager": "0x70749FD21FE101C63d276FCf1D3ffC0141Cc5383",
+    "registry": "0x4dc5323BACc8aA26A257975D13e71F8762F22820",
+    "vault": "0x457A978992b40430E4D2De04a2ecfbB6e55B3b51",
+    "receipts": "0xDf939023A54269027f684d180f272e22dAa33e79"
+  },
+  "modules": {
+    "assignment": "0x7c9F2B43CeDD4Dd6F155a2e6707a5909556a9517",
+    "payment": "0xaB797c4106Cc3632a2802df7B5d28649AC452b1B",
+    "verifier": "0xbFA40596882709Ed42c1dFcC71A2F23258747963",
+    "dispute": "0x628668751b7CDD577770Ff61db0826D491B09051",
+    "bond": "0x86f2FA4b1A36Cfb6f0E87702fa1307BFEfB8b0EA",
+    "fee": "0xD80C63217Eb7ED3C5883127589cbd843943d0984"
+  },
+  "tokens": {
+    "mock": "0xDA2618A7CBAAeD44aee0Bf45AfEb20080E31621e"
+  },
+  "bytecodeHashes": {
+    "arbitrator": "0xb14d5bd3a9ddefd0ecb2d9ab4f5b3d9d824b7ffe3d688fd1b4b6f88e34259229",
+    "core": {
+      "manager": "0x777a114bcfe3d66b0387059cae3fdbda999f881795bd23f085ca45dc4737a9c5",
+      "registry": "0x4b841728dcf524896e72041a59e90d07c8f67be2569131578a3157c8fd739091",
+      "vault": "0xb9e034c0c074db855c3f285f3b865dc2adf0ea3ea7c4410f56874eff4619c29c",
+      "receipts": "0x393cce0c3e5e90da1fba06da9e448ba39b6e9ceb49a8b3982437148c752eafc7"
+    },
+    "modules": {
+      "assignment": "0xe687ef0eff6f681b7c33b78e7d9d43ebe9747f1fab3c80cba1280d23e4faaea9",
+      "payment": "0xa8700bef6af61bef4028d3a3e6fa28d50760e2e5178d4c87d6e3c79523c5076f",
+      "verifier": "0xf541db828bd9377ff5fd4ff86d7ad91f4f51ee5afc3e8a7cb652d0e06059d751",
+      "dispute": "0xf9c3b131cecaa231597735b5a741a2f6f28977c7a0018c442d84de0b67bfb71e",
+      "bond": "0x7f0ddff157856a4b3f6f6e04d66f11cbc1401a566d8b1c2568dbe8fb076b7338",
+      "fee": "0xc51b666a369fe843633fbd3bb818c6880bc677d4404ff9ae9f47c540a165d9ae"
+    },
+    "tokens": {
+      "mock": "0xd6ebc2914781b50300f5cd62ea5123b8d2bc532d48d95bd8376fa6b8fdc41055"
+    }
+  },
+  "deploymentTxHashes": {
+    "core": {
+      "manager": "0x788ff9fc5012732af7dd518e5dc3b1a57b26f7e58b575a921a50ce6dd059da81"
+    },
+    "modules": {
+      "assignment": "0x228f72bd8590f4989e1aa0d7bcca6d8bb793a36eef3e4b275d86f33c904e8736",
+      "payment": "0x481eb7c5fa65864c16ad2d423da5be87001cf411b0eb4cda45186ff4e3c91a6c",
+      "verifier": "0x72175f47116d21dc909a95bd1aabbd9fcd99d3ee8386116dc23a1b8147062a4d",
+      "dispute": "0x4364fb7654d48088abfa53f89127e1fca025b939d0c2d79ad27c007bd8c97b71",
+      "bond": "0x070026782767af48659b65efb04c8817098d1a7eb82c511c483c8e81ce515626",
+      "fee": "0x03dbdeb38d6362926034dc3e6715351141d81cfa1e343e5b34d44a2934f7a76b"
+    },
+    "tokens": {
+      "mock": "0x8db490fbe11d0e9fa3240e67ed233a20e5e9c2ff24d4151cd913086f73fe955a"
+    }
+  }
+}

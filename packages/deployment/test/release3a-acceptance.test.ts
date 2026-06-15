@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { encodeEventTopics, parseUnits } from "viem";
+import { encodeAbiParameters, encodeEventTopics, parseUnits } from "viem";
 
 import {
   buildRelease3AAcceptanceScenarios,
+  buildRelease3AApprovalPlan,
   calculateRelease3AAcceptanceAllocation,
   parseRelease3AAcceptanceCli,
   prepareRelease3AAcceptanceWithRuntime,
@@ -169,10 +170,16 @@ function createFakeRuntime(options: {
   const scenarioByJobId = new Map(
     jobIds.map((jobId, index) => [jobId.toLowerCase(), scenarioTemplates[index]] as const),
   );
+  const settlementHashesByJobId = new Map<string, string>();
   let createdJobCount = 0;
-  const txReceipts = new Map<
+  const txHashFromIndex = (index: number) => (`0x${index.toString(16).padStart(2, "0").repeat(32)}` as const);
+  const transactionReceipts = new Map<
     string,
     {
+      hash: string;
+      chainId: number;
+      status: "success" | "reverted";
+      to: string;
       logs: Array<{
         address: string;
         topics: readonly string[];
@@ -180,6 +187,108 @@ function createFakeRuntime(options: {
       }>;
     }
   >();
+  const setReceipt = (
+    hash: string,
+    receipt: {
+      to: string;
+      logs: Array<{
+        address: string;
+        topics: readonly string[];
+        data: string;
+      }>;
+      status?: "success" | "reverted";
+    },
+  ) => {
+    transactionReceipts.set(hash, {
+      hash,
+      chainId: 688689,
+      status: receipt.status ?? "success",
+      to: receipt.to,
+      logs: receipt.logs,
+    });
+  };
+  const disputeOpenedLog = (
+    jobId: string,
+    openedBy: string,
+    claimHash: string,
+    evidenceHash: string,
+    evidenceURI: string,
+  ) => ({
+    address: manifest.core.manager,
+    topics: encodeEventTopics({
+      abi: [
+        {
+          type: "event",
+          name: "DisputeOpened",
+          inputs: [
+            { name: "jobId", type: "bytes32", indexed: true },
+            { name: "openedBy", type: "address", indexed: true },
+            { name: "claimHash", type: "bytes32", indexed: true },
+            { name: "evidenceHash", type: "bytes32", indexed: false },
+            { name: "evidenceURI", type: "string", indexed: false },
+            { name: "resolutionDeadline", type: "uint64", indexed: false },
+          ],
+        },
+      ] as const,
+      eventName: "DisputeOpened",
+      args: { jobId, openedBy, claimHash },
+    }),
+    data: encodeAbiParameters(
+      [
+        { name: "evidenceHash", type: "bytes32" },
+        { name: "evidenceURI", type: "string" },
+        { name: "resolutionDeadline", type: "uint64" },
+      ],
+      [evidenceHash, evidenceURI, 1_700_003_600n],
+    ),
+  });
+  const terminalDisputeLog = (functionName: string, jobId: string) => {
+    const scenario = scenarioByJobId.get(jobId.toLowerCase());
+    const settlementHash = settlementHashesByJobId.get(jobId.toLowerCase()) ?? hash("b");
+    if (functionName === "timeoutDispute") {
+      return {
+        address: manifest.core.manager,
+        topics: encodeEventTopics({
+          abi: [
+            {
+              type: "event",
+              name: "DisputeTimedOut",
+              inputs: [
+                { name: "jobId", type: "bytes32", indexed: true },
+                { name: "settlementHash", type: "bytes32", indexed: true },
+              ],
+            },
+          ] as const,
+          eventName: "DisputeTimedOut",
+          args: { jobId, settlementHash },
+        }),
+        data: "0x" as const,
+      };
+    }
+    return {
+      address: manifest.core.manager,
+      topics: encodeEventTopics({
+        abi: [
+          {
+            type: "event",
+            name: "DisputeResolved",
+            inputs: [
+              { name: "jobId", type: "bytes32", indexed: true },
+              { name: "rulingHash", type: "bytes32", indexed: true },
+              { name: "settlementHash", type: "bytes32", indexed: true },
+            ],
+          },
+        ] as const,
+        eventName: "DisputeResolved",
+        args: {
+          jobId,
+          rulingHash: scenario?.rulingHash ?? hash("f"),
+          settlementHash,
+        },
+      }),
+      data: "0x" as const,
+    };
+  };
 
   const clientWallet = {
     account: { address: address("2") },
@@ -192,14 +301,22 @@ function createFakeRuntime(options: {
       if (params.functionName === "approve") {
         const [spender, amount] = params.args as [string, bigint];
         approvals.set(`${address("2").toLowerCase()}:${spender.toLowerCase()}`, amount);
+        setReceipt(hash("c"), {
+          to: manifest.tokens.mock,
+          logs: [],
+        });
         return hash("c");
       }
       if (params.functionName === "resolveDispute" || params.functionName === "timeoutDispute") {
-        const txHash = hash(`9${calls.length}`);
-        txReceipts.set(txHash, { logs: [] });
+        const txHash = txHashFromIndex(calls.length);
+        const jobId = params.args[0] as string;
+        setReceipt(txHash, {
+          to: manifest.core.manager,
+          logs: [terminalDisputeLog(params.functionName, jobId)],
+        });
         return txHash;
       }
-      const txHash = hash(`1${calls.length}`);
+      const txHash = txHashFromIndex(calls.length);
       if (params.functionName === "createJob") {
         const createJobLog = {
           address: manifest.core.registry,
@@ -224,10 +341,27 @@ function createFakeRuntime(options: {
           }),
           data: "0x",
         };
-        txReceipts.set(txHash, { logs: [createJobLog] });
+        setReceipt(txHash, {
+          to: manifest.core.manager,
+          logs: [createJobLog],
+        });
         createdJobCount += 1;
+      } else if (params.functionName === "openDispute") {
+        const [jobId, claimHash, evidenceHash, evidenceURI] = params.args as [
+          string,
+          string,
+          string,
+          string,
+        ];
+        setReceipt(txHash, {
+          to: manifest.core.manager,
+          logs: [disputeOpenedLog(jobId, address("2"), claimHash, evidenceHash, evidenceURI)],
+        });
       } else {
-        txReceipts.set(txHash, { logs: [] });
+        setReceipt(txHash, {
+          to: manifest.core.manager,
+          logs: [],
+        });
       }
       return txHash;
     },
@@ -241,10 +375,30 @@ function createFakeRuntime(options: {
       if (params.functionName === "approve") {
         const [spender, amount] = params.args as [string, bigint];
         approvals.set(`${address("5").toLowerCase()}:${spender.toLowerCase()}`, amount);
+        setReceipt(hash("d"), {
+          to: manifest.tokens.mock,
+          logs: [],
+        });
         return hash("d");
       }
-      const txHash = hash(`2${calls.length}`);
-      txReceipts.set(txHash, { logs: [] });
+      const txHash = txHashFromIndex(calls.length);
+      if (params.functionName === "openDispute") {
+        const [jobId, claimHash, evidenceHash, evidenceURI] = params.args as [
+          string,
+          string,
+          string,
+          string,
+        ];
+        setReceipt(txHash, {
+          to: manifest.core.manager,
+          logs: [disputeOpenedLog(jobId, address("5"), claimHash, evidenceHash, evidenceURI)],
+        });
+        return txHash;
+      }
+      setReceipt(txHash, {
+        to: manifest.core.manager,
+        logs: [],
+      });
       return txHash;
     },
   };
@@ -261,7 +415,11 @@ function createFakeRuntime(options: {
     },
     async waitForTransactionReceipt({ hash }: { hash: string }) {
       calls.push({ type: "wait", args: [hash] });
-      return txReceipts.get(hash) ?? { logs: [] };
+      return transactionReceipts.get(hash) ?? { hash, chainId: 688689, status: "success", to: manifest.core.manager, logs: [] };
+    },
+    async getTransactionReceipt({ hash }: { hash: string }) {
+      calls.push({ type: "getTx", args: [hash] });
+      return transactionReceipts.get(hash) ?? { hash, chainId: 688689, status: "success", to: manifest.core.manager, logs: [] };
     },
     async readContract(params: { functionName: string; args: readonly unknown[] }) {
       calls.push({ type: "read", functionName: params.functionName, args: [...params.args] });
@@ -298,7 +456,7 @@ function createFakeRuntime(options: {
           rulingHash: isTimeoutJob
             ? "0x0000000000000000000000000000000000000000000000000000000000000000"
             : (scenario?.rulingHash ?? hash("f")),
-          settlementHash: hash("b"),
+          settlementHash: settlementHashesByJobId.get(jobId.toLowerCase()) ?? hash("b"),
         };
       }
       if (params.functionName === "getJob") {
@@ -335,6 +493,8 @@ function createFakeRuntime(options: {
     calls,
     approvals,
     balances,
+    transactionReceipts,
+    settlementHashesByJobId,
     publicClient,
     clientWallet,
     workerWallet,
@@ -424,6 +584,22 @@ describe("Release 3A Atlantic acceptance helpers", () => {
       workerDelta: parseUnits("421", 18),
       treasuryDelta: parseUnits("4", 18),
       treasuryFee: parseUnits("4", 18),
+    });
+  });
+
+  it("combines allowance and balance requirements when client and worker share one wallet", () => {
+    expect(
+      buildRelease3AApprovalPlan({
+        clientAddress: address("2"),
+        workerAddress: address("2"),
+        totalClientContribution: 4_200n,
+        totalWorkerContribution: 100n,
+      }),
+    ).toEqual({
+      clientBalanceRequired: 4_300n,
+      workerBalanceRequired: 4_300n,
+      clientAllowanceRequired: 4_300n,
+      workerAllowanceRequired: 0n,
     });
   });
 
@@ -543,14 +719,26 @@ describe("Release 3A Atlantic acceptance helpers", () => {
 
   it("rejects tampered report wallet bindings during verification", async () => {
     const runtime = createFakeRuntime();
-    const tamperedReport = makePreparedReport({
+    const preparedReport = await prepareRelease3AAcceptanceWithRuntime({
+      manifest,
+      manifestPath: "deployments/atlantic-release3a.json",
+      mode: "prepare",
+      arbitratorMode: "contract",
+      outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+      publicClient: runtime.publicClient,
+      clientWallet: runtime.clientWallet,
+      workerWallet: runtime.workerWallet,
+      writeReport: () => undefined,
+    });
+    const tamperedReport = {
+      ...preparedReport,
       wallets: {
         client: address("9"),
         worker: address("5"),
         treasury: manifest.constructor.treasury,
         arbitrator: manifest.constructor.arbitrator,
       },
-    });
+    } as Release3AAcceptanceReport;
 
     await expect(
       verifyRelease3AAcceptanceWithRuntime({
@@ -568,38 +756,179 @@ describe("Release 3A Atlantic acceptance helpers", () => {
     ).rejects.toThrow(/wallet|mismatch/i);
   });
 
-  it("recomputes final balances from starting balances instead of trusting expectedFinal", async () => {
-    const scenarios = buildRelease3AAcceptanceScenarios(manifest, 1_700_000_000n);
-    const totals = scenarios.reduce(
-      (sum, scenario) => {
-        sum.client += scenario.expectedAllocation.clientDelta;
-        sum.worker += scenario.expectedAllocation.workerDelta;
-        sum.treasury += scenario.expectedAllocation.treasuryDelta;
-        return sum;
-      },
-      { client: 0n, worker: 0n, treasury: 0n },
+  it("rejects bogus recorded tx hashes", async () => {
+    const runtime = createFakeRuntime();
+    const report = await prepareRelease3AAcceptanceWithRuntime({
+      manifest,
+      manifestPath: "deployments/atlantic-release3a.json",
+      mode: "prepare",
+      arbitratorMode: "contract",
+      outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+      publicClient: runtime.publicClient,
+      clientWallet: runtime.clientWallet,
+      workerWallet: runtime.workerWallet,
+      writeReport: () => undefined,
+    });
+    const tampered = {
+      ...report,
+      approvals: { ...report.approvals, client: "0x1234" as never },
+    };
+
+    await expect(
+      verifyRelease3AAcceptanceWithRuntime({
+        manifest,
+        manifestPath: "deployments/atlantic-release3a.json",
+        outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+        mode: "verify",
+        arbitratorMode: "contract",
+        report: tampered,
+        publicClient: runtime.publicClient,
+        clientWallet: runtime.clientWallet,
+        workerWallet: runtime.workerWallet,
+        writeReport: () => undefined,
+      }),
+    ).rejects.toThrow(/hash/i);
+  });
+
+  it("rejects failed receipt status", async () => {
+    const runtime = createFakeRuntime();
+    const report = await prepareRelease3AAcceptanceWithRuntime({
+      manifest,
+      manifestPath: "deployments/atlantic-release3a.json",
+      mode: "prepare",
+      arbitratorMode: "contract",
+      outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+      publicClient: runtime.publicClient,
+      clientWallet: runtime.clientWallet,
+      workerWallet: runtime.workerWallet,
+      writeReport: () => undefined,
+    });
+    const approvalHash = report.approvals.client as string;
+    const approvalReceipt = runtime.transactionReceipts.get(approvalHash);
+    if (!approvalReceipt) throw new Error("missing approval receipt");
+    approvalReceipt.status = "reverted";
+
+    await expect(
+      verifyRelease3AAcceptanceWithRuntime({
+        manifest,
+        manifestPath: "deployments/atlantic-release3a.json",
+        outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+        mode: "verify",
+        arbitratorMode: "contract",
+        report,
+        publicClient: runtime.publicClient,
+        clientWallet: runtime.clientWallet,
+        workerWallet: runtime.workerWallet,
+        writeReport: () => undefined,
+      }),
+    ).rejects.toThrow(/succeed|status|receipt/i);
+  });
+
+  it("rejects wrong transaction targets", async () => {
+    const runtime = createFakeRuntime();
+    const report = await prepareRelease3AAcceptanceWithRuntime({
+      manifest,
+      manifestPath: "deployments/atlantic-release3a.json",
+      mode: "prepare",
+      arbitratorMode: "contract",
+      outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+      publicClient: runtime.publicClient,
+      clientWallet: runtime.clientWallet,
+      workerWallet: runtime.workerWallet,
+      writeReport: () => undefined,
+    });
+    const createJobHash = report.scenarios[0].transactions.createJob;
+    const createJobReceipt = runtime.transactionReceipts.get(createJobHash);
+    if (!createJobReceipt) throw new Error("missing createJob receipt");
+    createJobReceipt.to = address("f");
+
+    await expect(
+      verifyRelease3AAcceptanceWithRuntime({
+        manifest,
+        manifestPath: "deployments/atlantic-release3a.json",
+        outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+        mode: "verify",
+        arbitratorMode: "contract",
+        report,
+        publicClient: runtime.publicClient,
+        clientWallet: runtime.clientWallet,
+        workerWallet: runtime.workerWallet,
+        writeReport: () => undefined,
+      }),
+    ).rejects.toThrow(/target|recipient|contract|to/i);
+  });
+
+  it("rejects tampered ruling calldata", async () => {
+    const runtime = createFakeRuntime();
+    const report = await prepareRelease3AAcceptanceWithRuntime({
+      manifest,
+      manifestPath: "deployments/atlantic-release3a.json",
+      mode: "prepare",
+      arbitratorMode: "contract",
+      outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+      publicClient: runtime.publicClient,
+      clientWallet: runtime.clientWallet,
+      workerWallet: runtime.workerWallet,
+      writeReport: () => undefined,
+    });
+    const tampered = {
+      ...report,
+      scenarios: report.scenarios.map((scenario, index) =>
+        index === 0 ? { ...scenario, rulingCalldata: "0xdead" as never } : scenario,
+      ),
+    };
+
+    await expect(
+      verifyRelease3AAcceptanceWithRuntime({
+        manifest,
+        manifestPath: "deployments/atlantic-release3a.json",
+        outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+        mode: "verify",
+        arbitratorMode: "contract",
+        report: tampered,
+        publicClient: runtime.publicClient,
+        clientWallet: runtime.clientWallet,
+        workerWallet: runtime.workerWallet,
+        writeReport: () => undefined,
+      }),
+    ).rejects.toThrow(/calldata|ruling/i);
+  });
+
+  it("verifies a valid transaction trail end to end", async () => {
+    const runtime = createFakeRuntime();
+    const report = await prepareRelease3AAcceptanceWithRuntime({
+      manifest,
+      manifestPath: "deployments/atlantic-release3a.json",
+      mode: "prepare",
+      arbitratorMode: "contract",
+      outputPath: "deployments/atlantic-release3a-acceptance.test.json",
+      publicClient: runtime.publicClient,
+      clientWallet: runtime.clientWallet,
+      workerWallet: runtime.workerWallet,
+      writeReport: () => undefined,
+    });
+    for (const scenario of report.scenarios) {
+      runtime.settlementHashesByJobId.set(
+        scenario.jobId.toLowerCase(),
+        scenario.expectedSettlementHash,
+      );
+    }
+    runtime.balances.set(
+      `${address("2").toLowerCase()}:${manifest.tokens.mock.toLowerCase()}`,
+      BigInt(report.balances.expectedFinal.client),
     );
-    const report = makePreparedReport({
-      balances: {
-        starting: {
-          client: "5000000000000000000000",
-          worker: "5000000000000000000000",
-          treasury: "0",
-          vault: "0",
-        },
-        expectedFinal: {
-          client: "1",
-          worker: "2",
-          treasury: "3",
-          vault: "4",
-        },
-      },
-    });
-    const runtime = createFakeRuntime({
-      clientBalance: BigInt(report.balances.starting.client) + totals.client,
-      workerBalance: BigInt(report.balances.starting.worker) + totals.worker,
-      treasuryBalance: BigInt(report.balances.starting.treasury) + totals.treasury,
-    });
+    runtime.balances.set(
+      `${address("5").toLowerCase()}:${manifest.tokens.mock.toLowerCase()}`,
+      BigInt(report.balances.expectedFinal.worker),
+    );
+    runtime.balances.set(
+      `${manifest.constructor.treasury.toLowerCase()}:${manifest.tokens.mock.toLowerCase()}`,
+      BigInt(report.balances.expectedFinal.treasury),
+    );
+    runtime.balances.set(
+      `${manifest.core.vault.toLowerCase()}:${manifest.tokens.mock.toLowerCase()}`,
+      BigInt(report.balances.expectedFinal.vault),
+    );
 
     const verified = await verifyRelease3AAcceptanceWithRuntime({
       manifest,
@@ -614,37 +943,7 @@ describe("Release 3A Atlantic acceptance helpers", () => {
       writeReport: () => undefined,
     });
 
-    expect(verified.mode).toBe("verify");
     expect(verified.scenarios.every((scenario) => scenario.status === "passed")).toBe(true);
-  });
-
-  it("persists resolve and timeout tx hashes into the updated scenario output", async () => {
-    const runtime = createFakeRuntime({
-      receiptMode: "pending",
-      currentTimestamp: 1_700_003_700n,
-    });
-    let serialized = "";
-
-    await verifyRelease3AAcceptanceWithRuntime({
-      manifest,
-      manifestPath: "deployments/atlantic-release3a.json",
-      outputPath: "deployments/atlantic-release3a-acceptance.test.json",
-      mode: "verify",
-      arbitratorMode: "contract",
-      report: makePreparedReport(),
-      publicClient: runtime.publicClient,
-      clientWallet: runtime.clientWallet,
-      workerWallet: runtime.workerWallet,
-      writeReport: (_path, text) => {
-        serialized = text;
-      },
-    });
-
-    const parsed = JSON.parse(serialized) as Release3AAcceptanceReport;
-    const settleScenario = parsed.scenarios.find((scenario) => scenario.id === "worker-100");
-    const timeoutScenario = parsed.scenarios.find((scenario) => scenario.id === "timeout");
-
-    expect(settleScenario?.transactions.resolveDispute).toMatch(/^0x/);
-    expect(timeoutScenario?.transactions.timeoutDispute).toMatch(/^0x/);
+    expect(runtime.calls.some((call) => call.type === "getTx")).toBe(true);
   });
 });

@@ -9,6 +9,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./atlantic": {
+      "types": "./dist/atlantic.d.ts",
+      "import": "./dist/atlantic.js"
+    },
     "./publishing": {
       "types": "./dist/publishing.d.ts",
       "import": "./dist/publishing.js"

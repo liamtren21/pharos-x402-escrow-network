@@ -1,0 +1,337 @@
+{
+  "mode": "verify",
+  "manifestPath": "deployments/atlantic-release3a.json",
+  "outputPath": "deployments/atlantic-release3a-acceptance.json",
+  "chain": {
+    "network": "pharos_atlantic",
+    "id": 688689,
+    "name": "Pharos Atlantic",
+    "rpcUrl": "https://atlantic.dplabs-internal.com",
+    "explorerUrl": "https://atlantic.pharosscan.xyz"
+  },
+  "arbitratorMode": "contract",
+  "preparedAtBlockTimestamp": "1781514391",
+  "wallets": {
+    "client": "0x0aCD709c7742E5f0D718d9Ed8A8D1FAb17CD247A",
+    "worker": "0x07aE6a992aF89327Be1833327FABd2C61a9De691",
+    "treasury": "0xB303b661EFDe5718d826D36E631bb75A39706574",
+    "arbitrator": "0x2CF2BE8716bF36182292ae8998bAC6c837C27e90"
+  },
+  "approvals": {
+    "client": "0x21cd16d6081e70e6419d504665476f3b8514a21a21d02a7f3f461a55066b7924",
+    "worker": "0xcdaceb5419dfa2e72b3756b7dfcef41461d5a9c6da34e9dbe6e86a49abbf0b85"
+  },
+  "balances": {
+    "starting": {
+      "client": "5250000000000000000000",
+      "worker": "125000000000000000000",
+      "treasury": "0",
+      "vault": "0"
+    },
+    "expectedFinal": {
+      "client": "3850000000000000000000",
+      "worker": "1511000000000000000000",
+      "treasury": "14000000000000000000",
+      "vault": "0"
+    }
+  },
+  "token": "0xDA2618A7CBAAeD44aee0Bf45AfEb20080E31621e",
+  "scenarios": [
+    {
+      "id": "worker-100",
+      "title": "Worker 100%",
+      "opener": "client",
+      "kind": "settle",
+      "ruling": {
+        "clientAwardBps": 0,
+        "workerAwardBps": 10000,
+        "clientBondSlashBps": 0,
+        "workerBondSlashBps": 0,
+        "rulingHash": "0xbeb025d6e0a6a894e9c4298bc95d30c03ff0be06adba69c8110a39542e357283"
+      },
+      "claimHash": "0x01abbc798ed3df3e16c771bdfd881ca3b7b96af4725bf148f0a488c654075277",
+      "evidenceHash": "0xfed9fd0dcd24f67a3294e3070627b1cc992a009f930c344b0d9057fb9dfa3065",
+      "evidenceURI": "ipfs://atlantic-release-3a-roles/worker-100/evidence.json",
+      "proof": "0x70726f6f663a61746c616e7469632d72656c656173652d33612d726f6c65733a776f726b65722d313030",
+      "proofHash": "0x6d5fd2102e58bc132a4929a0aef9cba58da304e62794f7b48aae19513b98ffc9",
+      "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "rulingHash": "0xbeb025d6e0a6a894e9c4298bc95d30c03ff0be06adba69c8110a39542e357283",
+      "timeoutEligibleAt": null,
+      "terms": {
+        "schema": "pharos.escrow.job.v1",
+        "jobType": "digital.audit.v1",
+        "verificationMethod": "content.audit.v1",
+        "paymentToken": "0xDA2618A7CBAAeD44aee0Bf45AfEb20080E31621e",
+        "paymentAmount": "1000000000000000000000",
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "workDeadline": 1781600791,
+        "challengeDeadlineSeconds": 3600,
+        "spec": {
+          "blobId": "atlantic-release3a-worker-100",
+          "contentHash": "0x0347c28ef48dd81531f3d2165a3893d0059c258540224532fc3a91aa3dd24ce5",
+          "schema": "pharos.release3a.acceptance.v1",
+          "accessPolicyHash": "0x89521504f8e42084e623c9ea22332807c60057b1826f0afc32e181d4cc61d9ad"
+        }
+      },
+      "expectedAllocation": {
+        "clientDelta": "50000000000000000000",
+        "workerDelta": "1015000000000000000000",
+        "treasuryDelta": "10000000000000000000",
+        "treasuryFee": "10000000000000000000"
+      },
+      "jobId": "0xaf496d19664179df122dd7c2f86a9c3f241109a3311c67daea005095b4558faf",
+      "resolutionDeadline": "1781518108",
+      "transactions": {
+        "createJob": "0x1abf266534b506eca6e505087d60e341cf7da4fa4863e00aea7b51a559c2f097",
+        "assignDirect": "0x88ef0fdc2a26f4d40504275a79cfde8d011710467a309831e35a1fa199b51858",
+        "fundJob": "0x11f2d61ae14ed44c5a0720f8f464a666f7e7e112dd98d0171a49d8e465d85855",
+        "startWork": "0xb2e60c3e47669d87fd5fd3cb0d178f49cd123d83cce6e32065d8637bfa7a14ae",
+        "submitResult": "0x348dbbb5cc69e4bf1a8ab8d42940c0e8261e22b22dec3e22bf855c28b424a8c1",
+        "verifyResult": "0x4748a8d973ef154cb4f1ecc8bf067a162dc1e4e080fcf7c0eca2d6bd99fa3450",
+        "openDispute": "0x2adc38baa0bd3bd475f566938867e6f6dace768f65dcbf13e891f4700860246d",
+        "submitRuling": "0x6c06a2416c3b32da1f3965463f78adfaf0b8d8748895692ac798217b475ff7d1",
+        "acceptAssignment": "0xd5a88527ba6cf7b27d9965bc20497dcb36d8107015c2fe6ee59f150bca3ff749",
+        "resolveDispute": "0x9cee182e4ca913bbc53801a44238c50014cd679ec957280d1624c827c398c8ea"
+      },
+      "expectedSettlementHash": "0xc87a0a78dceff2069dc310ff71ba3ead16708954cf0b1faa829fbfaa356d2b68",
+      "status": "passed",
+      "rulingCalldata": "0x7aba2bd6af496d19664179df122dd7c2f86a9c3f241109a3311c67daea005095b4558faf0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000beb025d6e0a6a894e9c4298bc95d30c03ff0be06adba69c8110a39542e357283",
+      "receipt": {
+        "receiptHash": "0x7d70b80faee778cb1df4d4d38437556950dbc57f80bd3ee9471d15d484285d2c",
+        "settlementHash": "0xc87a0a78dceff2069dc310ff71ba3ead16708954cf0b1faa829fbfaa356d2b68",
+        "terminalState": 8,
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "paymentAmount": "1000000000000000000000",
+        "treasuryFee": "10000000000000000000",
+        "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "evidenceHash": "0x6d5fd2102e58bc132a4929a0aef9cba58da304e62794f7b48aae19513b98ffc9",
+        "disputeClaimHash": "0x01abbc798ed3df3e16c771bdfd881ca3b7b96af4725bf148f0a488c654075277",
+        "disputeEvidenceHash": "0xfed9fd0dcd24f67a3294e3070627b1cc992a009f930c344b0d9057fb9dfa3065",
+        "rulingHash": "0xbeb025d6e0a6a894e9c4298bc95d30c03ff0be06adba69c8110a39542e357283",
+        "timestamp": "1781515102"
+      }
+    },
+    {
+      "id": "client-100",
+      "title": "Client 100%",
+      "opener": "worker",
+      "kind": "settle",
+      "ruling": {
+        "clientAwardBps": 10000,
+        "workerAwardBps": 0,
+        "clientBondSlashBps": 0,
+        "workerBondSlashBps": 0,
+        "rulingHash": "0x86b4c32bb8cf86b4ab8a8a659d66910d791e32a4d6494559d68d982a5dd0246d"
+      },
+      "claimHash": "0xd5c398dfe4cf7daef0d00a8af87b3a0374d89598f1150456251c54c74cff6704",
+      "evidenceHash": "0x0102c520ff17a69ca4f7e41e9a100a707befeee7b7d8b738b2e66d6e5c22a58a",
+      "evidenceURI": "ipfs://atlantic-release-3a-roles/client-100/evidence.json",
+      "proof": "0x70726f6f663a61746c616e7469632d72656c656173652d33612d726f6c65733a636c69656e742d313030",
+      "proofHash": "0x29433f533641674c12cd0bf47f266074b2677d71a6178b28288d316349611500",
+      "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "rulingHash": "0x86b4c32bb8cf86b4ab8a8a659d66910d791e32a4d6494559d68d982a5dd0246d",
+      "timeoutEligibleAt": null,
+      "terms": {
+        "schema": "pharos.escrow.job.v1",
+        "jobType": "digital.audit.v1",
+        "verificationMethod": "content.audit.v1",
+        "paymentToken": "0xDA2618A7CBAAeD44aee0Bf45AfEb20080E31621e",
+        "paymentAmount": "1000000000000000000000",
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "workDeadline": 1781600791,
+        "challengeDeadlineSeconds": 3600,
+        "spec": {
+          "blobId": "atlantic-release3a-client-100",
+          "contentHash": "0x34eb54e8871e12c28a28eb3397c7641c7df3db65ece269bcdcf6450881e1716b",
+          "schema": "pharos.release3a.acceptance.v1",
+          "accessPolicyHash": "0x8055970e78040a7deaed5a6a5ae22b1b8b5d1785a0c02a0a876d9da5f5d907ad"
+        }
+      },
+      "expectedAllocation": {
+        "clientDelta": "1050000000000000000000",
+        "workerDelta": "25000000000000000000",
+        "treasuryDelta": "0",
+        "treasuryFee": "0"
+      },
+      "jobId": "0x49235d4c4b234f74f6944b92018d3dae5b5fbfdd7d002ab2409b3f3b47bc3994",
+      "resolutionDeadline": "1781518198",
+      "transactions": {
+        "createJob": "0x8e56194bece06267d796b0deff9934528342c606e190b5eeb842c20df11a88bc",
+        "assignDirect": "0xbafd3036c987743cd2e5fdc89e21c1fb1f0dc1391a85d7616664ff052b5026e1",
+        "fundJob": "0x8cf7504b472dc4cca45fc82b8359b23cbd51de72e4362d2a8a6be283e5f8e8b0",
+        "startWork": "0x99b74cb4a36cc78acaf39cab9037f7e343c565f4cf90d8f8f184854999eb801d",
+        "submitResult": "0x72f41f71cce465242d26587c5e7169b06ce040d00f2cb35cf98e3f19ef8116f2",
+        "verifyResult": "0x53534632e126f8ac9f0c2dbe6ce90531a24ea633ece6cfb2eed87d1921b2a693",
+        "openDispute": "0xa580c12dacdf64146008f4429ba69872cfacdc6ebff6d186a59b767b887d373e",
+        "submitRuling": "0x8333618b94d71ec4ee4611e2d733ccaf99271e5e16b3fe0177c96f31a16b504e",
+        "acceptAssignment": "0x3eb220d9591ab33ec5271759967388a7c9829d5a6511a00286af4d6a491561c1",
+        "resolveDispute": "0x450fab27d84e0f963a664573b9562bd5e57dc89ae36be80b76ed3361a1532959"
+      },
+      "expectedSettlementHash": "0x635a538047c8cf9d6472be512e442e28a1f5a2d961884e88f6ac135a6695b191",
+      "status": "passed",
+      "rulingCalldata": "0x7aba2bd649235d4c4b234f74f6944b92018d3dae5b5fbfdd7d002ab2409b3f3b47bc3994000000000000000000000000000000000000000000000000000000000000271000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000086b4c32bb8cf86b4ab8a8a659d66910d791e32a4d6494559d68d982a5dd0246d",
+      "receipt": {
+        "receiptHash": "0xf193b2f64b99ef69d18dfbdf56d95b07e667d7687e662332999f91ab0f0a18ce",
+        "settlementHash": "0x635a538047c8cf9d6472be512e442e28a1f5a2d961884e88f6ac135a6695b191",
+        "terminalState": 8,
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "paymentAmount": "1000000000000000000000",
+        "treasuryFee": "0",
+        "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "evidenceHash": "0x29433f533641674c12cd0bf47f266074b2677d71a6178b28288d316349611500",
+        "disputeClaimHash": "0xd5c398dfe4cf7daef0d00a8af87b3a0374d89598f1150456251c54c74cff6704",
+        "disputeEvidenceHash": "0x0102c520ff17a69ca4f7e41e9a100a707befeee7b7d8b738b2e66d6e5c22a58a",
+        "rulingHash": "0x86b4c32bb8cf86b4ab8a8a659d66910d791e32a4d6494559d68d982a5dd0246d",
+        "timestamp": "1781515141"
+      }
+    },
+    {
+      "id": "split-6000-4000",
+      "title": "Split 6000/4000",
+      "opener": "client",
+      "kind": "settle",
+      "ruling": {
+        "clientAwardBps": 6000,
+        "workerAwardBps": 4000,
+        "clientBondSlashBps": 1000,
+        "workerBondSlashBps": 2000,
+        "rulingHash": "0xc476b70d23920b66e6bc72d70c83272a9603f0a3626cc39af26a18f8d7913fbb"
+      },
+      "claimHash": "0xc2b213b41b8b8729f76d5e21c1475320ed3a54c614efc08f5ace0a3bc1bfbf65",
+      "evidenceHash": "0xdf44e44c6271ac704f93d0e0a21c0d3ce658e0b2cae3a8b7dc9be89cd9f0838d",
+      "evidenceURI": "ipfs://atlantic-release-3a-roles/split-6000-4000/evidence.json",
+      "proof": "0x70726f6f663a61746c616e7469632d72656c656173652d33612d726f6c65733a73706c69742d363030302d34303030",
+      "proofHash": "0x9ae1fc8a393d3ce4582eda026b6ea7fac80a85b74fd62cf77768f49f3b328e33",
+      "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "rulingHash": "0xc476b70d23920b66e6bc72d70c83272a9603f0a3626cc39af26a18f8d7913fbb",
+      "timeoutEligibleAt": null,
+      "terms": {
+        "schema": "pharos.escrow.job.v1",
+        "jobType": "digital.audit.v1",
+        "verificationMethod": "content.audit.v1",
+        "paymentToken": "0xDA2618A7CBAAeD44aee0Bf45AfEb20080E31621e",
+        "paymentAmount": "1000000000000000000000",
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "workDeadline": 1781600791,
+        "challengeDeadlineSeconds": 3600,
+        "spec": {
+          "blobId": "atlantic-release3a-split-6000-4000",
+          "contentHash": "0xdf6baefa3c70f652ff6905449b4a3dc14d7b84cdc338c28582b05cea280604c4",
+          "schema": "pharos.release3a.acceptance.v1",
+          "accessPolicyHash": "0x7bb48b55633e4d012f9a2bf0db14b0073f3ade656f1ffdd816d48aeab40958ed"
+        }
+      },
+      "expectedAllocation": {
+        "clientDelta": "650000000000000000000",
+        "workerDelta": "421000000000000000000",
+        "treasuryDelta": "4000000000000000000",
+        "treasuryFee": "4000000000000000000"
+      },
+      "jobId": "0x83adbd134c00b0444beb8952c6fdf588653b8818687b6b66faa4529d775b9af0",
+      "resolutionDeadline": "1781518287",
+      "transactions": {
+        "createJob": "0x1611a5cc5e3e5e27f6b65aebd6dd7a2d9aa4f38703e82a6eb783e3cdc8cb968b",
+        "assignDirect": "0xf231a62100a11440bdfd8d88ea0c85b95d30b5e307058811dfcf580b7ba377ff",
+        "fundJob": "0x2fa33ddd6d8641b3d1d21fb4bf49abdde91d917f16eb05b7d1b714a2230567c9",
+        "startWork": "0x41549d889b7fa87c50c322af3d05e2c74e3a8708a2379ad2c73d2a27bf8d56e2",
+        "submitResult": "0xbaa0a697fe07b2313c6883bd119d961b1efcbbec2bbe2bdecba431fcfc842b21",
+        "verifyResult": "0x9ed562c0fd263d1817d44225bdf6b8d2e1a4728109b0baaa00dc84d2c62172b8",
+        "openDispute": "0xbe5180b5856e52d1e98a8e7568864fb8957cd6defec1cbf6be53f8fbbc1a6e07",
+        "submitRuling": "0x9e801652ad962049b1087d1bb7cabe33fa27e5b8b92fa65b02e4fb072b9d1874",
+        "acceptAssignment": "0x410d8e14622150bb659b8c894306b6e3c0509b564186a950fe2fed370cd9a408",
+        "resolveDispute": "0x497a198a82c8c9b5073ba61148221d90edb5a697fe66a00a419a71934aa26d70"
+      },
+      "expectedSettlementHash": "0x33d2af364620fe3d8a0abb7c1c0db640e425869f248d2cd6cb342a6e1ee70015",
+      "status": "passed",
+      "rulingCalldata": "0x7aba2bd683adbd134c00b0444beb8952c6fdf588653b8818687b6b66faa4529d775b9af000000000000000000000000000000000000000000000000000000000000017700000000000000000000000000000000000000000000000000000000000000fa000000000000000000000000000000000000000000000000000000000000003e800000000000000000000000000000000000000000000000000000000000007d0c476b70d23920b66e6bc72d70c83272a9603f0a3626cc39af26a18f8d7913fbb",
+      "receipt": {
+        "receiptHash": "0x5c6d529f57bf9c9a5c82bce7b12022fae7f7ed584db2032607a573784cb45c3c",
+        "settlementHash": "0x33d2af364620fe3d8a0abb7c1c0db640e425869f248d2cd6cb342a6e1ee70015",
+        "terminalState": 8,
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "paymentAmount": "1000000000000000000000",
+        "treasuryFee": "4000000000000000000",
+        "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "evidenceHash": "0x9ae1fc8a393d3ce4582eda026b6ea7fac80a85b74fd62cf77768f49f3b328e33",
+        "disputeClaimHash": "0xc2b213b41b8b8729f76d5e21c1475320ed3a54c614efc08f5ace0a3bc1bfbf65",
+        "disputeEvidenceHash": "0xdf44e44c6271ac704f93d0e0a21c0d3ce658e0b2cae3a8b7dc9be89cd9f0838d",
+        "rulingHash": "0xc476b70d23920b66e6bc72d70c83272a9603f0a3626cc39af26a18f8d7913fbb",
+        "timestamp": "1781515178"
+      }
+    },
+    {
+      "id": "timeout",
+      "title": "Timeout",
+      "opener": "client",
+      "kind": "timeout",
+      "ruling": null,
+      "claimHash": "0x79dbf73f41cd5e7cbd4120ff5a05e17c917fa9b2fcead950c25ce8cab1afe5f5",
+      "evidenceHash": "0xe9f51c6d84f07f1cd9f995da686275e938da2ba3cfa36cbe7c992aa198f898c4",
+      "evidenceURI": "ipfs://atlantic-release-3a-roles/timeout/evidence.json",
+      "proof": "0x70726f6f663a61746c616e7469632d72656c656173652d33612d726f6c65733a74696d656f7574",
+      "proofHash": "0x434081d90fdcd3bd0b4d0458d690029a95a9f3a33a01313d06ab3ae919c1e0d2",
+      "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "rulingHash": null,
+      "timeoutEligibleAt": "1781518471",
+      "terms": {
+        "schema": "pharos.escrow.job.v1",
+        "jobType": "digital.audit.v1",
+        "verificationMethod": "content.audit.v1",
+        "paymentToken": "0xDA2618A7CBAAeD44aee0Bf45AfEb20080E31621e",
+        "paymentAmount": "1000000000000000000000",
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "workDeadline": 1781600791,
+        "challengeDeadlineSeconds": 3600,
+        "spec": {
+          "blobId": "atlantic-release3a-timeout",
+          "contentHash": "0xe35aed1931477749c5c702826d1597994f7f4aa2d83894ec2d8e6096e8d4ac91",
+          "schema": "pharos.release3a.acceptance.v1",
+          "accessPolicyHash": "0x689afba22259626346fbdeddfd775a0fc83116a87ad1a1a9ec9a3c3055cd14ff"
+        }
+      },
+      "expectedAllocation": {
+        "clientDelta": "1050000000000000000000",
+        "workerDelta": "25000000000000000000",
+        "treasuryDelta": "0",
+        "treasuryFee": "0"
+      },
+      "jobId": "0x19f0f4a08dd1e8bc4798f6ffa4f7b6305d2c414940adcc99c5fbcdd6e64e50c2",
+      "resolutionDeadline": "1781518470",
+      "transactions": {
+        "createJob": "0xdfd7f2601db46fa0ea2b857977e551c52cfa43af858410fee12265e619c1619d",
+        "assignDirect": "0xb625dfc4d8cd3c3927b19739d921aa9f34a7c31902202fa2b1f8ade3ce4ff813",
+        "fundJob": "0xdd09548dd1afd4fda3bdcd7204d441ce0713cd8744170d54350ad0283705bb0c",
+        "startWork": "0x7a4b4dc0b585151544172d72542c633c88bb6b0e3f8960c028f0b89140ab61a8",
+        "submitResult": "0x2778d9ecb65789c904be28f5bb658e3851137a509ce6b5bf2cac98d83f492a1f",
+        "verifyResult": "0x14d5014fd1682262de19f83a5378d00d5df1c1d3d8869692a200eb41299f129a",
+        "openDispute": "0x2a44f369c47e5ef9319431e366d681b14030708f22816c03ccda3ca2d9d7d20d",
+        "acceptAssignment": "0xf02c64de77aa0d68afbd5d54ff867256660ecf42e01c956aa981bd80c35be49e",
+        "timeoutDispute": "0x1259cdbb731b47768e734ec153b5a86545ca237b1af2e80da52a698d2f93f39c"
+      },
+      "expectedSettlementHash": "0xb4e591e6999999d29c1e06cb7e201bdd954130119c154540830e682cb4216c93",
+      "status": "passed",
+      "receipt": {
+        "receiptHash": "0xa4834f04588ae52eda0e2f20ce318137abf92fbce7872476dc60221089dc6709",
+        "settlementHash": "0xb4e591e6999999d29c1e06cb7e201bdd954130119c154540830e682cb4216c93",
+        "terminalState": 9,
+        "clientBond": "50000000000000000000",
+        "workerBond": "25000000000000000000",
+        "paymentAmount": "1000000000000000000000",
+        "treasuryFee": "0",
+        "resultHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+        "evidenceHash": "0x434081d90fdcd3bd0b4d0458d690029a95a9f3a33a01313d06ab3ae919c1e0d2",
+        "disputeClaimHash": "0x79dbf73f41cd5e7cbd4120ff5a05e17c917fa9b2fcead950c25ce8cab1afe5f5",
+        "disputeEvidenceHash": "0xe9f51c6d84f07f1cd9f995da686275e938da2ba3cfa36cbe7c992aa198f898c4",
+        "rulingHash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "timestamp": "1781518675"
+      }
+    }
+  ]
+}

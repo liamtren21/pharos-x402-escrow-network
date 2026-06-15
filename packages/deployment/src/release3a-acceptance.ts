@@ -37,6 +37,7 @@ import {
   type Release3ADeploymentManifest,
 } from "./manifest.js";
 import { writeFileAtomic } from "./publishing.js";
+import { createRateLimitedFetch } from "./rpc.js";
 
 export const DEFAULT_RELEASE3A_ACCEPTANCE_OUTPUT_PATH =
   "deployments/atlantic-release3a-acceptance.json";
@@ -48,6 +49,7 @@ const DEFAULT_CLIENT_BOND = parseUnits("50", 18);
 const DEFAULT_WORKER_BOND = parseUnits("25", 18);
 const DEFAULT_WORK_DEADLINE_SECONDS = 86_400n;
 const DEFAULT_CHALLENGE_DEADLINE_SECONDS = 3_600n;
+const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as Address;
 type RuntimeJobTerms = Omit<JobTerms, "workDeadline" | "challengeDeadlineSeconds"> & {
   workDeadline: number | bigint;
   challengeDeadlineSeconds: number | bigint;
@@ -81,10 +83,20 @@ const erc20Abi = [
     ],
     outputs: [{ type: "bool" }],
   },
+  {
+    type: "event",
+    name: "Approval",
+    inputs: [
+      { name: "owner", type: "address", indexed: true },
+      { name: "spender", type: "address", indexed: true },
+      { name: "value", type: "uint256", indexed: false },
+    ],
+  },
 ] as const;
 
 const safeAcceptancePathSchema = /^deployments\/[A-Za-z0-9._-]+\.json$/;
 const secretLikeName = /(private|secret|key)/i;
+const txHashSchema = /^0x[0-9a-fA-F]{64}$/;
 
 export type Release3AAcceptanceDeploymentManifest = Release3ADeploymentManifest;
 export type Release3AAcceptanceMode = "prepare" | "verify";
@@ -191,6 +203,11 @@ type RuntimePublicClient = {
   getBlock(): Promise<{ timestamp: bigint }>;
   getCode(params: { address: Address }): Promise<Hex | undefined>;
   waitForTransactionReceipt(params: { hash: Hash }): Promise<RuntimeReceipt>;
+  getTransactionReceipt(params: { hash: Hash }): Promise<{
+    status: "success" | "reverted";
+    to: Address | null;
+    logs: any[];
+  }>;
   readContract(params: {
     address: Address;
     abi: readonly unknown[];
@@ -571,7 +588,11 @@ function buildRuntimeClients(params: {
   clientPrivateKey: Hash;
   workerPrivateKey: Hash;
 }) {
-  const transport = http(params.rpcUrl, { retryCount: 8, retryDelay: 2_000 });
+  const transport = http(params.rpcUrl, {
+    fetchFn: createRateLimitedFetch(),
+    retryCount: 8,
+    retryDelay: 2_000,
+  });
   const clientAccount = privateKeyToAccount(params.clientPrivateKey);
   const workerAccount = privateKeyToAccount(params.workerPrivateKey);
   const publicClient = createPublicClient({
@@ -778,22 +799,64 @@ function derivePreparedTimestamp(report: Release3AAcceptanceReport): bigint {
   return BigInt(firstScenario.terms.workDeadline) - DEFAULT_WORK_DEADLINE_SECONDS;
 }
 
+export function buildRelease3AApprovalPlan(input: {
+  clientAddress: Address;
+  workerAddress: Address;
+  totalClientContribution: bigint;
+  totalWorkerContribution: bigint;
+}) {
+  if (getAddress(input.clientAddress) === getAddress(input.workerAddress)) {
+    const combinedContribution =
+      input.totalClientContribution + input.totalWorkerContribution;
+    return {
+      clientBalanceRequired: combinedContribution,
+      workerBalanceRequired: combinedContribution,
+      clientAllowanceRequired: combinedContribution,
+      workerAllowanceRequired: 0n,
+    };
+  }
+
+  return {
+    clientBalanceRequired: input.totalClientContribution,
+    workerBalanceRequired: input.totalWorkerContribution,
+    clientAllowanceRequired: input.totalClientContribution,
+    workerAllowanceRequired: input.totalWorkerContribution,
+  };
+}
+
 function summarizeExpectedFinal(params: {
   report: Release3AAcceptanceReport;
   scenarios: Release3AAcceptanceScenarioTemplate[];
 }): Record<"client" | "worker" | "treasury" | "vault", string> {
   const totals = params.scenarios.reduce(
     (accumulator, scenario) => {
+      accumulator.clientContribution +=
+        scenario.terms.paymentAmount + scenario.terms.clientBond;
+      accumulator.workerContribution += scenario.terms.workerBond;
       accumulator.client += scenario.expectedAllocation.clientDelta;
       accumulator.worker += scenario.expectedAllocation.workerDelta;
       accumulator.treasury += scenario.expectedAllocation.treasuryDelta;
       return accumulator;
     },
-    { client: 0n, worker: 0n, treasury: 0n },
+    {
+      clientContribution: 0n,
+      workerContribution: 0n,
+      client: 0n,
+      worker: 0n,
+      treasury: 0n,
+    },
   );
   return {
-    client: formatBalance(BigInt(params.report.balances.starting.client) + totals.client),
-    worker: formatBalance(BigInt(params.report.balances.starting.worker) + totals.worker),
+    client: formatBalance(
+      BigInt(params.report.balances.starting.client)
+      - totals.clientContribution
+      + totals.client,
+    ),
+    worker: formatBalance(
+      BigInt(params.report.balances.starting.worker)
+      - totals.workerContribution
+      + totals.worker,
+    ),
     treasury: formatBalance(BigInt(params.report.balances.starting.treasury) + totals.treasury),
     vault: params.report.balances.starting.vault,
   };
@@ -809,6 +872,58 @@ async function writeAcceptanceReport(
     return;
   }
   writeFileAtomic(resolve(params.outputPath), serialized);
+}
+
+function assertRecordedTxHash(value: string | null | undefined, label: string): Hash | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (!txHashSchema.test(value)) {
+    throw new Error(`Invalid ${label} transaction hash`);
+  }
+  return value as Hash;
+}
+
+async function getVerifiedTransactionReceipt(params: {
+  publicClient: RuntimePublicClient;
+  hash: Hash;
+  expectedChainId: number;
+  expectedTo: Address;
+  label: string;
+}): Promise<{
+  status: "success" | "reverted";
+  to: Address | null;
+  logs: any[];
+}> {
+  const chainId = await params.publicClient.getChainId();
+  const receipt = await params.publicClient.getTransactionReceipt({ hash: params.hash });
+  if (chainId !== params.expectedChainId) {
+    throw new Error(
+      `Unexpected ${params.label} transaction chain: expected ${params.expectedChainId}, got ${chainId}`,
+    );
+  }
+  if (receipt.status !== "success") {
+    throw new Error(`Transaction ${params.label} did not succeed`);
+  }
+  if (
+    !receipt.to
+    || getAddress(receipt.to) !== getAddress(params.expectedTo)
+  ) {
+    throw new Error(
+      `Unexpected ${params.label} transaction target: expected ${params.expectedTo}, got ${receipt.to ?? "null"}`,
+    );
+  }
+  return receipt;
+}
+
+function parseSingleEvent<T>(abi: readonly unknown[], eventName: string, logs: any[], label: string): T {
+  const [event] = parseEventLogs({ abi, eventName, logs: logs as any }) as unknown as Array<{
+    args: T;
+  }>;
+  if (!event) {
+    throw new Error(`Missing ${label} event`);
+  }
+  return event.args as T;
 }
 
 export async function prepareRelease3AAcceptanceWithRuntime(
@@ -870,14 +985,20 @@ export async function prepareRelease3AAcceptanceWithRuntime(
     0n,
   );
   const totalWorkerContribution = scenarios.reduce((sum, scenario) => sum + scenario.terms.workerBond, 0n);
-  if (startBalances.client < totalClientContribution) {
+  const approvalPlan = buildRelease3AApprovalPlan({
+    clientAddress,
+    workerAddress,
+    totalClientContribution,
+    totalWorkerContribution,
+  });
+  if (startBalances.client < approvalPlan.clientBalanceRequired) {
     throw new Error(
-      `Insufficient client token balance for Release 3A acceptance: have ${startBalances.client}, need ${totalClientContribution}`,
+      `Insufficient client token balance for Release 3A acceptance: have ${startBalances.client}, need ${approvalPlan.clientBalanceRequired}`,
     );
   }
-  if (startBalances.worker < totalWorkerContribution) {
+  if (startBalances.worker < approvalPlan.workerBalanceRequired) {
     throw new Error(
-      `Insufficient worker token balance for Release 3A acceptance: have ${startBalances.worker}, need ${totalWorkerContribution}`,
+      `Insufficient worker token balance for Release 3A acceptance: have ${startBalances.worker}, need ${approvalPlan.workerBalanceRequired}`,
     );
   }
 
@@ -892,7 +1013,7 @@ export async function prepareRelease3AAcceptanceWithRuntime(
     wallet: params.clientWallet,
     token: manifest.tokens.mock,
     spender: manifest.core.vault,
-    required: totalClientContribution,
+    required: approvalPlan.clientAllowanceRequired,
     label: "client",
   });
   const workerApproval = await ensureAllowance({
@@ -900,7 +1021,7 @@ export async function prepareRelease3AAcceptanceWithRuntime(
     wallet: params.workerWallet,
     token: manifest.tokens.mock,
     spender: manifest.core.vault,
-    required: totalWorkerContribution,
+    required: approvalPlan.workerAllowanceRequired,
     label: "worker",
   });
 
@@ -1086,7 +1207,7 @@ export async function prepareRelease3AAcceptanceWithRuntime(
           clientRefund: scenario.terms.paymentAmount + scenario.terms.clientBond,
           workerBondRecipient: manifest.constructor.selectedWorker,
           workerBondRefund: scenario.terms.workerBond,
-          treasury: manifest.constructor.treasury,
+          treasury: ZERO_ADDRESS,
           treasuryFee: 0n,
         };
 
@@ -1146,8 +1267,12 @@ export async function prepareRelease3AAcceptanceWithRuntime(
         vault: formatBalance(startBalances.vault),
       },
       expectedFinal: {
-        client: formatBalance(startBalances.client + totalExpectedDelta.client),
-        worker: formatBalance(startBalances.worker + totalExpectedDelta.worker),
+        client: formatBalance(
+          startBalances.client - totalClientContribution + totalExpectedDelta.client,
+        ),
+        worker: formatBalance(
+          startBalances.worker - totalWorkerContribution + totalExpectedDelta.worker,
+        ),
         treasury: formatBalance(startBalances.treasury + totalExpectedDelta.treasury),
         vault: formatBalance(startBalances.vault),
       },
@@ -1253,7 +1378,14 @@ export async function verifyRelease3AAcceptanceWithRuntime(
     if (actualScenario.proofHash !== expectedScenario.proofHash) return false;
     if (actualScenario.resultHash !== expectedScenario.resultHash) return false;
     if (actualScenario.rulingHash !== expectedScenario.rulingHash) return false;
-    if (String(actualScenario.timeoutEligibleAt ?? null) !== String(expectedScenario.timeoutEligibleAt ?? null)) return false;
+    const expectedTimeoutEligibleAt =
+      expectedScenario.kind === "timeout"
+        ? BigInt(actualScenario.resolutionDeadline) + 1n
+        : null;
+    if (
+      String(actualScenario.timeoutEligibleAt ?? null)
+      !== String(expectedTimeoutEligibleAt)
+    ) return false;
     const actualTerms = actualScenario.terms as unknown as Record<string, unknown>;
     const expectedTerms = expectedScenario.terms as unknown as Record<string, unknown>;
     const numericKeys = ["paymentAmount", "clientBond", "workerBond", "workDeadline", "challengeDeadlineSeconds"] as const;
@@ -1280,6 +1412,24 @@ export async function verifyRelease3AAcceptanceWithRuntime(
   });
   if (!scenarioMatches) {
     throw new Error("Release 3A report scenario definitions do not match the manifest");
+  }
+
+  for (const scenario of params.report.scenarios) {
+    if (scenario.kind === "settle") {
+      if (!scenario.rulingCalldata) {
+        throw new Error(`Missing ruling calldata for settlement scenario ${scenario.id}`);
+      }
+      const expectedCalldata = encodeFunctionData({
+        abi: multisigDisputeAbi,
+        functionName: "submitRuling",
+        args: [scenario.jobId, scenario.ruling!],
+      });
+      if (scenario.rulingCalldata !== expectedCalldata) {
+        throw new Error(`Release 3A ruling calldata mismatch for scenario ${scenario.id}`);
+      }
+    } else if (scenario.rulingCalldata !== undefined) {
+      throw new Error(`Timeout scenario ${scenario.id} must not include ruling calldata`);
+    }
   }
 
   const vaultBalanceAbi = [
@@ -1331,8 +1481,84 @@ export async function verifyRelease3AAcceptanceWithRuntime(
     },
   ] as const;
 
+  const approvalReceipts = {
+    client: await getVerifiedTransactionReceipt({
+      publicClient,
+      hash: assertRecordedTxHash(params.report.approvals.client, "client approval")!,
+      expectedChainId: manifest.chain.id,
+      expectedTo: manifest.tokens.mock,
+      label: "client approval",
+    }),
+    worker: await getVerifiedTransactionReceipt({
+      publicClient,
+      hash: assertRecordedTxHash(params.report.approvals.worker, "worker approval")!,
+      expectedChainId: manifest.chain.id,
+      expectedTo: manifest.tokens.mock,
+      label: "worker approval",
+    }),
+  };
+  void approvalReceipts;
+
   const scenarioStatuses: Array<Release3AAcceptanceReport["scenarios"][number]> = [];
   for (const scenario of params.report.scenarios) {
+    const lifecycleHashes = [
+      ["createJob", scenario.transactions.createJob, manifest.core.manager],
+      ["assignDirect", scenario.transactions.assignDirect, manifest.core.manager],
+      ["fundJob", scenario.transactions.fundJob, manifest.core.manager],
+      ["acceptAssignment", scenario.transactions.acceptAssignment, manifest.core.manager],
+      ["startWork", scenario.transactions.startWork, manifest.core.manager],
+      ["submitResult", scenario.transactions.submitResult, manifest.core.manager],
+      ["verifyResult", scenario.transactions.verifyResult, manifest.core.manager],
+      ["openDispute", scenario.transactions.openDispute, manifest.core.manager],
+    ] as const;
+    for (const [label, hash, expectedTo] of lifecycleHashes) {
+      const recordedHash = assertRecordedTxHash(hash, `${scenario.id} ${label}`);
+      if (!recordedHash) {
+        throw new Error(`Missing ${label} transaction hash for scenario ${scenario.id}`);
+      }
+      const receipt = await getVerifiedTransactionReceipt({
+        publicClient,
+        hash: recordedHash,
+        expectedChainId: manifest.chain.id,
+        expectedTo,
+        label: `${scenario.id} ${label}`,
+      });
+      if (label === "createJob") {
+        const created = parseSingleEvent<{ jobId: Hash; client: Address; termsHash: Hash }>(
+          registryAbi,
+          "JobCreated",
+          receipt.logs,
+          `${scenario.id} createJob`,
+        );
+        if (created.jobId !== scenario.jobId || created.client !== clientAddress) {
+          throw new Error(`Create job event mismatch for scenario ${scenario.id}`);
+        }
+      }
+      if (label === "openDispute") {
+        const opened = parseSingleEvent<{
+          jobId: Hash;
+          openedBy: Address;
+          claimHash: Hash;
+          evidenceHash: Hash;
+          evidenceURI: string;
+          resolutionDeadline: bigint;
+        }>(
+          managerAbi,
+          "DisputeOpened",
+          receipt.logs,
+          `${scenario.id} openDispute`,
+        );
+        if (
+          opened.jobId !== scenario.jobId
+          || opened.claimHash !== scenario.claimHash
+          || opened.evidenceHash !== scenario.evidenceHash
+          || opened.evidenceURI !== scenario.evidenceURI
+        ) {
+          throw new Error(`Open dispute event mismatch for scenario ${scenario.id}`);
+        }
+      }
+    }
+
     const dispute = await publicClient.readContract({
       address: manifest.core.manager,
       abi: managerAbi,
@@ -1371,6 +1597,9 @@ export async function verifyRelease3AAcceptanceWithRuntime(
           throw new Error(`Release 3A ruling mismatch for scenario ${scenario.id}`);
         }
       }
+      if (scenario.status === "passed" && !scenario.transactions.resolveDispute) {
+        throw new Error(`Scenario ${scenario.id} is passed but missing resolve transaction hash`);
+      }
       if (ruling && Array.isArray(ruling) && ruling[1] && scenario.ruling && !receipt) {
         const { hash: resolveHash } = await sendContract(publicClient, clientWallet as WalletLike, {
           address: manifest.core.manager,
@@ -1385,6 +1614,27 @@ export async function verifyRelease3AAcceptanceWithRuntime(
             resolveDispute: resolveHash,
           },
         };
+      }
+      if (scenario.transactions.resolveDispute) {
+        const resolveReceipt = await getVerifiedTransactionReceipt({
+          publicClient,
+          hash: assertRecordedTxHash(scenario.transactions.resolveDispute, `scenario ${scenario.id} resolveDispute`)!,
+          expectedChainId: manifest.chain.id,
+          expectedTo: manifest.core.manager,
+          label: `${scenario.id} resolveDispute`,
+        });
+        const resolved = parseSingleEvent<{
+          jobId: Hash;
+          rulingHash: Hash;
+          settlementHash: Hash;
+        }>(managerAbi, "DisputeResolved", resolveReceipt.logs, `${scenario.id} resolveDispute`);
+        if (
+          resolved.jobId !== scenario.jobId
+          || resolved.rulingHash !== scenario.ruling?.rulingHash
+          || resolved.settlementHash !== scenario.expectedSettlementHash
+        ) {
+          throw new Error(`Resolve dispute event mismatch for scenario ${scenario.id}`);
+        }
       }
       const settled = (await publicClient.readContract({
         address: manifest.core.receipts,
@@ -1414,6 +1664,9 @@ export async function verifyRelease3AAcceptanceWithRuntime(
       }
     } else if (scenario.kind === "timeout") {
       const eligibleAt = scenario.timeoutEligibleAt ?? 0n;
+      if (scenario.status === "passed" && !scenario.transactions.timeoutDispute) {
+        throw new Error(`Scenario ${scenario.id} is passed but missing timeout transaction hash`);
+      }
       if (!receipt && now >= eligibleAt) {
         const { hash: timeoutHash } = await sendContract(publicClient, clientWallet as WalletLike, {
           address: manifest.core.manager,
@@ -1428,6 +1681,27 @@ export async function verifyRelease3AAcceptanceWithRuntime(
             timeoutDispute: timeoutHash,
           },
         };
+      }
+      if (scenario.transactions.timeoutDispute) {
+        const timeoutReceipt = await getVerifiedTransactionReceipt({
+          publicClient,
+          hash: assertRecordedTxHash(scenario.transactions.timeoutDispute, `scenario ${scenario.id} timeoutDispute`)!,
+          expectedChainId: manifest.chain.id,
+          expectedTo: manifest.core.manager,
+          label: `${scenario.id} timeoutDispute`,
+        });
+        const timedOutEvent = parseSingleEvent<{ jobId: Hash; settlementHash: Hash }>(
+          managerAbi,
+          "DisputeTimedOut",
+          timeoutReceipt.logs,
+          `${scenario.id} timeoutDispute`,
+        );
+        if (
+          timedOutEvent.jobId !== scenario.jobId
+          || timedOutEvent.settlementHash !== scenario.expectedSettlementHash
+        ) {
+          throw new Error(`Timeout dispute event mismatch for scenario ${scenario.id}`);
+        }
       }
       const timedOut = (await publicClient.readContract({
         address: manifest.core.receipts,

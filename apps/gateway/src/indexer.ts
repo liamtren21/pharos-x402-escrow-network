@@ -340,11 +340,15 @@ const projectLog = async (env: Env, log: RpcLog): Promise<void> => {
   }
 };
 
-export async function scheduledIndex(env: Env): Promise<void> {
-  const deploymentBlock = Number(env.RELEASE2_DEPLOYMENT_BLOCK);
+async function indexStream(
+  env: Env,
+  indexerName: "release2" | "release3a",
+  deploymentBlock: number,
+  addresses: string[],
+): Promise<void> {
   const checkpointResponse = await rest(
     env,
-    "indexer_checkpoints?indexer_name=eq.release2&select=*",
+    `indexer_checkpoints?indexer_name=eq.${indexerName}&select=*`,
   );
   const [checkpoint] = (await checkpointResponse.json()) as Checkpoint[];
   const head = Number(BigInt(await rpc<`0x${string}`>(env, "eth_blockNumber", [])));
@@ -367,10 +371,7 @@ export async function scheduledIndex(env: Env): Promise<void> {
   const logs = await rpc<RpcLog[]>(env, "eth_getLogs", [
     {
       address: [
-        env.AGENT_REGISTRY_ADDRESS,
-        env.REPUTATION_REGISTRY_ADDRESS,
-        env.JOB_MANAGER_ADDRESS,
-        env.MULTISIG_DISPUTE_ADDRESS,
+        ...addresses,
       ],
       fromBlock: `0x${fromBlock.toString(16)}`,
       toBlock: `0x${toBlock.toString(16)}`,
@@ -390,7 +391,7 @@ export async function scheduledIndex(env: Env): Promise<void> {
       method: "POST",
       headers: { prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify({
-        indexer_name: "release2",
+        indexer_name: indexerName,
         deployment_block: deploymentBlock,
         next_block: toBlock + 1,
         last_block_hash: block.hash,
@@ -410,4 +411,15 @@ export async function scheduledIndex(env: Env): Promise<void> {
       }),
     },
   );
+}
+
+export async function scheduledIndex(env: Env): Promise<void> {
+  await indexStream(env, "release2", Number(env.RELEASE2_DEPLOYMENT_BLOCK), [
+    env.AGENT_REGISTRY_ADDRESS,
+    env.REPUTATION_REGISTRY_ADDRESS,
+  ]);
+  await indexStream(env, "release3a", Number(env.RELEASE3A_DEPLOYMENT_BLOCK), [
+    env.JOB_MANAGER_ADDRESS,
+    env.MULTISIG_DISPUTE_ADDRESS,
+  ]);
 }

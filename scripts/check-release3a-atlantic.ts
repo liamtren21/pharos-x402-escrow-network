@@ -17,6 +17,8 @@ import {
   getPharosAtlanticConfig,
   parseRelease3ADeploymentManifest,
   pharosAtlantic,
+  mapRpcSequentially,
+  retryRateLimitedRpc,
   resolveRelease3AManifestPath,
 } from "../packages/deployment/src/index.js";
 
@@ -200,17 +202,149 @@ async function main(): Promise<void> {
     token: manifest.tokens.mock,
   } as const;
 
-  const codes = await Promise.all(
-    Object.entries(contractAddresses).map(async ([name, address]) => {
-      const code = await client.getCode({ address });
+  const codes = await mapRpcSequentially(
+    Object.entries(contractAddresses),
+    async ([name, address]) => {
+      const code = await retryRateLimitedRpc(() => client.getCode({ address }));
       if (!code || code === "0x") {
         throw new Error(`Missing bytecode at ${name} address ${address}`);
       }
       return [name, code] as const;
-    }),
+    },
   );
   const codeByName = Object.fromEntries(codes) as Record<string, `0x${string}`>;
 
+  const contractReads = await mapRpcSequentially(
+    [
+      () =>
+        client.readContract({
+          address: manifest.core.manager,
+          abi: managerAbi,
+          functionName: "registry",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.core.manager,
+          abi: managerAbi,
+          functionName: "vault",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.core.manager,
+          abi: managerAbi,
+          functionName: "receipts",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.core.manager,
+          abi: managerAbi,
+          functionName: "treasury",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.dispute,
+          abi: disputeAbi,
+          functionName: "arbitrator",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.assignment,
+          abi: assignmentAbi,
+          functionName: "selectedWorker",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.verifier,
+          abi: verifierAbi,
+          functionName: "expectedArtifactHash",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.bond,
+          abi: bondAbi,
+          functionName: "clientBondBps",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.bond,
+          abi: bondAbi,
+          functionName: "workerBondBps",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.assignment,
+          abi: assignmentAbi,
+          functionName: "moduleType",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.assignment,
+          abi: assignmentAbi,
+          functionName: "moduleVersion",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.payment,
+          abi: moduleAbi,
+          functionName: "moduleType",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.payment,
+          abi: moduleAbi,
+          functionName: "moduleVersion",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.verifier,
+          abi: verifierAbi,
+          functionName: "moduleType",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.verifier,
+          abi: verifierAbi,
+          functionName: "moduleVersion",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.dispute,
+          abi: moduleAbi,
+          functionName: "moduleType",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.dispute,
+          abi: moduleAbi,
+          functionName: "moduleVersion",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.bond,
+          abi: bondAbi,
+          functionName: "moduleType",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.bond,
+          abi: bondAbi,
+          functionName: "moduleVersion",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.fee,
+          abi: moduleAbi,
+          functionName: "moduleType",
+        }),
+      () =>
+        client.readContract({
+          address: manifest.modules.fee,
+          abi: moduleAbi,
+          functionName: "moduleVersion",
+        }),
+    ],
+    (read) => retryRateLimitedRpc(read),
+  );
   const [
     managerRegistry,
     managerVault,
@@ -233,113 +367,7 @@ async function main(): Promise<void> {
     bondVersion,
     feeType,
     feeVersion,
-  ] = await Promise.all([
-    client.readContract({
-      address: manifest.core.manager,
-      abi: managerAbi,
-      functionName: "registry",
-    }),
-    client.readContract({
-      address: manifest.core.manager,
-      abi: managerAbi,
-      functionName: "vault",
-    }),
-    client.readContract({
-      address: manifest.core.manager,
-      abi: managerAbi,
-      functionName: "receipts",
-    }),
-    client.readContract({
-      address: manifest.core.manager,
-      abi: managerAbi,
-      functionName: "treasury",
-    }),
-    client.readContract({
-      address: manifest.modules.assignment,
-      abi: assignmentAbi,
-      functionName: "selectedWorker",
-    }),
-    client.readContract({
-      address: manifest.modules.verifier,
-      abi: verifierAbi,
-      functionName: "expectedArtifactHash",
-    }),
-    client.readContract({
-      address: manifest.modules.bond,
-      abi: bondAbi,
-      functionName: "clientBondBps",
-    }),
-    client.readContract({
-      address: manifest.modules.bond,
-      abi: bondAbi,
-      functionName: "workerBondBps",
-    }),
-    client.readContract({
-      address: manifest.modules.dispute,
-      abi: disputeAbi,
-      functionName: "arbitrator",
-    }),
-    client.readContract({
-      address: manifest.modules.assignment,
-      abi: assignmentAbi,
-      functionName: "moduleType",
-    }),
-    client.readContract({
-      address: manifest.modules.assignment,
-      abi: assignmentAbi,
-      functionName: "moduleVersion",
-    }),
-    client.readContract({
-      address: manifest.modules.payment,
-      abi: moduleAbi,
-      functionName: "moduleType",
-    }),
-    client.readContract({
-      address: manifest.modules.payment,
-      abi: moduleAbi,
-      functionName: "moduleVersion",
-    }),
-    client.readContract({
-      address: manifest.modules.verifier,
-      abi: verifierAbi,
-      functionName: "moduleType",
-    }),
-    client.readContract({
-      address: manifest.modules.verifier,
-      abi: verifierAbi,
-      functionName: "moduleVersion",
-    }),
-    client.readContract({
-      address: manifest.modules.dispute,
-      abi: moduleAbi,
-      functionName: "moduleType",
-    }),
-    client.readContract({
-      address: manifest.modules.dispute,
-      abi: moduleAbi,
-      functionName: "moduleVersion",
-    }),
-    client.readContract({
-      address: manifest.modules.bond,
-      abi: bondAbi,
-      functionName: "moduleType",
-    }),
-    client.readContract({
-      address: manifest.modules.bond,
-      abi: bondAbi,
-      functionName: "moduleVersion",
-    }),
-    client.readContract({
-      address: manifest.modules.fee,
-      abi: moduleAbi,
-      functionName: "moduleType",
-    }),
-    client.readContract({
-      address: manifest.modules.fee,
-      abi: moduleAbi,
-      functionName: "moduleVersion",
-    }),
-  ]);
+  ] = contractReads;
 
   if (getAddress(managerRegistry) !== getAddress(manifest.core.registry)) {
     throw new Error("JobManager registry mismatch");
@@ -439,9 +467,11 @@ async function main(): Promise<void> {
   }
 
   if (manifest.deploymentTxHashes) {
-    const managerReceipt = await client.getTransactionReceipt({
-      hash: manifest.deploymentTxHashes.core.manager,
-    });
+    const managerReceipt = await retryRateLimitedRpc(() =>
+      client.getTransactionReceipt({
+        hash: manifest.deploymentTxHashes!.core.manager,
+      }),
+    );
     if (
       !managerReceipt.contractAddress
       || getAddress(managerReceipt.contractAddress) !== getAddress(manifest.core.manager)
@@ -459,8 +489,16 @@ async function main(): Promise<void> {
       ["token", manifest.tokens.mock, manifest.deploymentTxHashes.tokens.mock],
     ] as const;
 
-    for (const [name, address, hash] of deploymentTxChecks) {
-      const receipt = await client.getTransactionReceipt({ hash });
+    const deploymentReceipts = await mapRpcSequentially(
+      deploymentTxChecks,
+      async ([name, address, hash]) => {
+        const receipt = await retryRateLimitedRpc(() =>
+          client.getTransactionReceipt({ hash }),
+        );
+        return { name, address, receipt };
+      },
+    );
+    for (const { name, address, receipt } of deploymentReceipts) {
       if (!receipt.contractAddress || getAddress(receipt.contractAddress) !== getAddress(address)) {
         throw new Error(`Release 3A ${name} deployment transaction mismatch`);
       }
