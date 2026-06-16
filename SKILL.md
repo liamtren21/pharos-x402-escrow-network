@@ -21,9 +21,11 @@ Use this skill to work on the Pharos x402 Escrow Network repository as an agent-
 - `apps/gateway`: Cloudflare Worker gateway for read APIs, x402, and scheduled indexing.
 - `apps/indexer`: Event indexing entrypoints and checkpoint helpers.
 - `apps/service`: restricted write API for demo/service-wallet actions.
+- `packages/cli`: agent/operator CLI for release status, deployment discovery, gateway checks, dispute queries, and safe script aliases.
 - `packages/contracts`: Solidity escrow, registry, reputation, and dispute contracts.
 - `packages/protocol`: shared schemas, hashing, EIP-712, and x402 primitives.
 - `packages/sdk`: TypeScript SDK for reads, writes, receipts, agents, reputation, storage, disputes, and x402.
+- `packages/mcp-server`: stdio MCP server exposing agent tools for release and gateway operations.
 - `packages/storage`: Walrus encryption, upload/download, and integrity helpers.
 - `packages/deployment`: chain config, manifest parsing, and deployment helpers.
 - `scripts`: deployment, verification, acceptance, bootstrap, and demo scripts.
@@ -31,6 +33,36 @@ Use this skill to work on the Pharos x402 Escrow Network repository as an agent-
 - `deployments`: public deployment manifests and acceptance evidence.
 
 ## Common Workflows
+
+### Agent Interfaces
+
+Prefer CLI or MCP tools for agent-facing repository operations before calling raw scripts.
+
+CLI:
+
+```bash
+npm run build -w @pharos-escrow/cli
+npm exec -w @pharos-escrow/cli -- pharos-escrow status --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow deployments --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow gateway health --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow gateway disputes --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow scripts --json
+```
+
+MCP server:
+
+```bash
+npm run build -w @pharos-escrow/mcp-server
+npm exec -w @pharos-escrow/mcp-server -- pharos-escrow-mcp
+```
+
+Available MCP tools:
+
+- `get_release_status`
+- `list_deployments`
+- `check_gateway_health`
+- `query_disputes`
+- `list_allowed_scripts`
 
 ### Web Demo
 
@@ -102,6 +134,7 @@ Use the narrowest verification that covers the change:
 - Documentation only: inspect Markdown and links.
 - Web-only UI: `npm run build -w @pharos-escrow/web`.
 - Shared TypeScript packages: `npm run build`.
+- CLI/MCP: `npm run test -w @pharos-escrow/cli` and `npm run test -w @pharos-escrow/mcp-server`.
 - Protocol/SDK behavior: targeted Vitest suites.
 - Contracts: `npm run test:contracts`.
 - Deployment scripts: run checker or acceptance scripts only when credentials and network access are intentionally configured.

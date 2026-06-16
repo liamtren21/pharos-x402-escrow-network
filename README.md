@@ -27,6 +27,7 @@ Current status: Atlantic Release 1, Release 2, and Release 3A have been deployed
 - Release 2 agent network: `AgentRegistry`, `ReputationRegistry`, x402 challenges, encrypted Walrus artifacts, and Supabase projections.
 - Release 3A dispute settlement: party-authorized disputes, append-only evidence, multisig rulings, basis-point payouts, bond slashing, and timeout refunds.
 - TypeScript SDK for reads, writes, receipts, disputes, agents, reputation, storage, and x402 flows.
+- Agent-facing CLI and MCP server for release status, deployment discovery, gateway health, disputes, and safe script discovery.
 - Cloudflare Worker gateway for public read APIs, x402 endpoints, and scheduled indexing.
 - React/Vite dashboard that reads public data, runs scenario demos, and supports MetaMask-based demo workflows.
 
@@ -156,8 +157,10 @@ apps/
   service/      Restricted write API for dashboard/demo operations
   web/          React/Vite dashboard and public demo UI
 packages/
+  cli/          Agent/operator CLI: status, deployments, gateway checks, safe script aliases
   contracts/    Solidity protocol contracts, modules, tests, and Ignition deploys
   deployment/   Deployment manifests, RPC helpers, and publishing utilities
+  mcp-server/   stdio MCP server exposing Pharos release/gateway tools
   protocol/     Shared schemas, hashes, EIP-712, and x402 primitives
   sdk/          TypeScript SDK for apps and scripts
   storage/      Walrus storage, encryption, and integrity helpers
@@ -237,6 +240,8 @@ npm run test:phase1
 
 Important test groups:
 
+- `packages/cli/test`: CLI command parsing, gateway proxying, and safe script allowlist.
+- `packages/mcp-server/test`: MCP tool wrappers for release status and gateway calls.
 - `packages/contracts/test`: lifecycle, invariants, disputes, registries, and module behavior.
 - `packages/protocol/test`: schemas, hashing, EIP-712, and x402 primitives.
 - `packages/sdk/test`: SDK reads/writes, receipts, package resolution, direct-hire, and disputes.
@@ -311,6 +316,41 @@ The Cloudflare Worker exposes:
 | `POST` | `/v1/x402/authorize` | Authorize an x402 challenge |
 | `POST` | `/v1/protected/*` | Protected resource authorization check |
 | `POST` | `/v1/admin/indexer/run` | Manual indexer run, requires an admin bearer token |
+
+## Agent Interfaces
+
+Build the CLI:
+
+```bash
+npm run build -w @pharos-escrow/cli
+```
+
+Common CLI commands:
+
+```bash
+npm exec -w @pharos-escrow/cli -- pharos-escrow status --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow deployments --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow gateway health --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow gateway disputes --json
+npm exec -w @pharos-escrow/cli -- pharos-escrow scripts --json
+```
+
+Build and run the stdio MCP server:
+
+```bash
+npm run build -w @pharos-escrow/mcp-server
+npm exec -w @pharos-escrow/mcp-server -- pharos-escrow-mcp
+```
+
+MCP tools:
+
+| Tool | Description |
+| --- | --- |
+| `get_release_status` | Summarize local Release 1, Release 2, and Release 3A manifests |
+| `list_deployments` | Return deployment addresses and release metadata |
+| `check_gateway_health` | Call `/v1/health` on the configured gateway |
+| `query_disputes` | Query `/v1/disputes` or `/v1/disputes/:jobId` |
+| `list_allowed_scripts` | Show script aliases the CLI may run |
 
 ## Operational Security
 

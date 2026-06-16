@@ -24,6 +24,8 @@
     "acceptance:atlantic": "tsx scripts/acceptance-atlantic.ts",
     "acceptance:release2:atlantic": "tsx scripts/acceptance-release2-atlantic.ts",
     "acceptance:release3a:atlantic": "tsx scripts/acceptance-release3a-atlantic.ts",
+    "cli": "npm run build -w @pharos-escrow/cli && npm exec -w @pharos-escrow/cli -- pharos-escrow",
+    "mcp": "npm run build -w @pharos-escrow/mcp-server && npm exec -w @pharos-escrow/mcp-server -- pharos-escrow-mcp",
     "dev:service": "npm run dev -w @pharos-escrow/service",
     "dev:web": "npm run dev -w @pharos-escrow/web",
     "predemo:local:direct-hire": "npm run build -w @pharos-escrow/protocol && npm run build -w @pharos-escrow/sdk",
