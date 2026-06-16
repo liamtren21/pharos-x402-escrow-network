@@ -1,0 +1,27 @@
+{
+  "chain": {
+    "network": "pharos_atlantic",
+    "id": 688689,
+    "name": "Pharos Atlantic",
+    "rpcUrl": "https://atlantic.dplabs-internal.com",
+    "explorerUrl": "https://atlantic.pharosscan.xyz"
+  },
+  "serviceWallet": "0xD24C698350485d9c7B8423341A831bd29f96082e",
+  "core": {
+    "manager": "0xb05882A5eFe8a9deBBE826Ed35cb1fdd3445a18c",
+    "registry": "0x029DaB3bF34672B88ADC8D9Bf5266d585b516695",
+    "vault": "0x348106B699A93D391293481d0eafF8375ee9FE0c",
+    "receipts": "0xC6D79C4E8cd6B004E6e2723D7B118cd3175ccB1B"
+  },
+  "modules": {
+    "assignment": "0x488B517C6aB5840C443D4B0d5a96e237Ee819055",
+    "payment": "0x610793e74BE032E94A19e376f826Cf2fbD01dEC9",
+    "verifier": "0x6e3eE501f4cdE80f4301599F7dd31a808A28f8aa",
+    "dispute": "0xbDfF803404fda5E64a1bD22B983B28c84047C66D",
+    "bond": "0xf25dae88a61726Cf2c5A24B4B3a68359a4137f7C",
+    "fee": "0x996635Fbd298E3974A9c152BcaE2b19652fD4886"
+  },
+  "tokens": {
+    "mock": "0x786cD092A60eD06Dc8064b0792a758F577836C50"
+  }
+}

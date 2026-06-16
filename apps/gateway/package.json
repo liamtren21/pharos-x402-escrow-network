@@ -1,0 +1,19 @@
+{
+  "name": "@pharos-escrow/gateway",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run test",
+    "types": "wrangler types"
+  },
+  "dependencies": {
+    "@pharos-escrow/indexer": "*",
+    "@pharos-escrow/protocol": "*",
+    "@pharos-escrow/storage": "*"
+  },
+  "devDependencies": {
+    "wrangler": "^4.100.0"
+  }
+}

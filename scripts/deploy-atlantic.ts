@@ -60,11 +60,11 @@ writeFileSync(
 );
 
 try {
-  const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+  const hardhatCli = resolve("node_modules/hardhat/dist/src/cli.js");
   const result = spawnSync(
-    npx,
+    process.execPath,
     [
-      "hardhat",
+      hardhatCli,
       "--config",
       "packages/contracts/hardhat.config.ts",
       "--network",
@@ -77,7 +77,14 @@ try {
       parametersFile,
       "packages/contracts/ignition/modules/ProtocolCore.ts",
     ],
-    { env: { ...process.env, PHAROS_ATLANTIC_RPC_URL: rpcUrl }, stdio: "inherit" },
+    {
+      env: {
+        ...process.env,
+        HARDHAT_IGNITION_CONFIRM_DEPLOYMENT: "true",
+        PHAROS_ATLANTIC_RPC_URL: rpcUrl,
+      },
+      stdio: "inherit",
+    },
   );
   if (result.status !== 0) {
     throw new Error(`Atlantic Ignition deployment failed with exit code ${result.status}`);

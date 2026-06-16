@@ -1,0 +1,29 @@
+{
+  "chain": {
+    "network": "pharos_atlantic",
+    "id": 688689,
+    "name": "Pharos Atlantic",
+    "rpcUrl": "https://atlantic.dplabs-internal.com",
+    "explorerUrl": "https://atlantic.pharosscan.xyz"
+  },
+  "release1": {
+    "manager": "0xb05882A5eFe8a9deBBE826Ed35cb1fdd3445a18c",
+    "registry": "0x029DaB3bF34672B88ADC8D9Bf5266d585b516695",
+    "vault": "0x348106B699A93D391293481d0eafF8375ee9FE0c",
+    "receipts": "0xC6D79C4E8cd6B004E6e2723D7B118cd3175ccB1B"
+  },
+  "release2": {
+    "agents": "0xc20bd980139688894736d74d0E35975C8D6ae76E",
+    "reputation": "0x7Fc3dB3E5D8dcB70281a6C6f4Fb885Bf462BfBAB"
+  },
+  "deploymentBlock": 24131191,
+  "services": {
+    "workerUrl": "https://pharos-x402-gateway.maixuancanh-pharos.workers.dev",
+    "supabaseUrl": "https://ayaafoyurgzwekkdkkxw.supabase.co",
+    "walrus": {
+      "network": "testnet",
+      "aggregatorUrl": "https://aggregator.walrus-testnet.walrus.space",
+      "publisherUrl": "https://publisher.walrus-testnet.walrus.space"
+    }
+  }
+}

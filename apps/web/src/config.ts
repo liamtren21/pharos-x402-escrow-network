@@ -3,7 +3,7 @@ import {
   ATLANTIC_EXPLORER_URL,
   ATLANTIC_RPC_URL,
   pharosAtlantic,
-} from "@pharos-escrow/deployment";
+} from "@pharos-escrow/deployment/atlantic";
 import { getAddress, isAddress, type Address, type Hash } from "viem";
 
 export interface DashboardConfig {

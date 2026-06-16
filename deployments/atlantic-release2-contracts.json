@@ -1,0 +1,9 @@
+{
+  "deploymentId": "atlantic-release-2-d24c6983",
+  "deploymentBlock": 24131191,
+  "admin": "0xD24C698350485d9c7B8423341A831bd29f96082e",
+  "recorder": "0xD24C698350485d9c7B8423341A831bd29f96082e",
+  "release1Receipts": "0xC6D79C4E8cd6B004E6e2723D7B118cd3175ccB1B",
+  "agents": "0xc20bd980139688894736d74d0E35975C8D6ae76E",
+  "reputation": "0x7Fc3dB3E5D8dcB70281a6C6f4Fb885Bf462BfBAB"
+}

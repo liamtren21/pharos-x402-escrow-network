@@ -43,3 +43,12 @@ export interface SettlementReceipt {
   rulingHash: `0x${string}`;
   settlementHash: `0x${string}`;
 }
+
+export interface X402Challenge {
+  schema: "pharos.x402.challenge.v1";
+  chainId: number;
+  resource: string;
+  termsHash: `0x${string}`;
+  expiresAt: number;
+  nonce: `0x${string}`;
+}

@@ -10,7 +10,6 @@ import {
 import {
   appendDemoEvent,
   demoScenarios,
-  demoStages,
   nextDemoScenario,
   nextDemoStage,
   projectDemoStage,
@@ -190,9 +189,13 @@ export function LiveDemo({
   );
 
   return (
-    <main className="live-demo">
+    <main
+      className={`live-demo tone-${stage.color}`}
+      data-scenario={playbackScenario}
+      data-stage={stageId}
+    >
       <section className="demo-command-bar">
-        <div>
+        <div className="demo-command-copy">
           <span className="demo-kicker">Autonomous protocol walkthrough</span>
           <h1>Watch the full escrow network operate.</h1>
           <p>
@@ -210,50 +213,64 @@ export function LiveDemo({
         />
       </section>
 
-      <section className="dependency-strip" aria-label="Network dependency status">
-        {Object.entries(dependencies).map(([name, state]) => (
-          <div className={`dependency is-${state}`} key={name}>
-            <i />
-            <span>{name === "atlantic" ? "Pharos Atlantic" : name}</span>
-            <strong>{state}</strong>
+      <div className="demo-command-workspace">
+        <aside className="demo-telemetry-rail">
+          <section className="dependency-strip" aria-label="Network dependency status">
+            {Object.entries(dependencies).map(([name, state]) => (
+              <div className={`dependency is-${state}`} key={name}>
+                <i />
+                <span>{name === "atlantic" ? "Pharos Atlantic" : name}</span>
+                <strong>{state}</strong>
+              </div>
+            ))}
+            <button
+              type="button"
+              className="refresh-demo"
+              aria-label="Refresh live data"
+              onClick={() => void refresh()}
+              disabled={refreshing}
+            >
+              <RefreshCw className={refreshing ? "spin" : ""} size={15} />
+            </button>
+          </section>
+
+          <DemoMetrics
+            snapshot={snapshot}
+            loops={loop - 1}
+            scenario={playbackScenario}
+            stageId={stageId}
+          />
+        </aside>
+
+        <section className="demo-cinematic-core" aria-label="Protocol execution canvas">
+          <div className="canvas-coordinate canvas-coordinate-nw">ATL / 688689</div>
+          <div className="canvas-coordinate canvas-coordinate-se">LOOP {String(loop).padStart(2, "0")}</div>
+
+          {degraded ? (
+            <div className="demo-warning">
+              {playbackScenario === "recovery"
+                ? "Simulated dependency degradation. Live metrics remain read-only while the walkthrough retries."
+                : "A public dependency is degraded. The walkthrough continues and retries on the next loop."}
+            </div>
+          ) : null}
+
+          <div className="protocol-canvas">
+            <ProtocolFlow activeStage={stageId} paused={paused} />
+            <aside className="demo-inspector-stack" aria-label="Live protocol inspector">
+              <DemoStagePanel
+                stage={stage}
+                loop={loop}
+                liveValue={evidence}
+                liveHref={evidenceHref}
+                scenarioLabel={scenarioLabel}
+              />
+              <DemoEventLog events={events} />
+            </aside>
           </div>
-        ))}
-        <button
-          type="button"
-          className="refresh-demo"
-          aria-label="Refresh live data"
-          onClick={() => void refresh()}
-          disabled={refreshing}
-        >
-          <RefreshCw className={refreshing ? "spin" : ""} size={15} />
-        </button>
-      </section>
-
-      {degraded ? (
-        <div className="demo-warning">
-          {playbackScenario === "recovery"
-            ? "Simulated dependency degradation. Live metrics remain read-only while the walkthrough retries."
-            : "A public dependency is degraded. The walkthrough continues and retries on the next loop."}
-        </div>
-      ) : null}
-
-      <ProtocolFlow activeStage={stageId} paused={paused} />
-      <DemoStagePanel
-        stage={stage}
-        loop={loop}
-        liveValue={evidence}
-        liveHref={evidenceHref}
-        scenarioLabel={scenarioLabel}
-      />
-      <DemoMetrics
-        snapshot={snapshot}
-        loops={loop - 1}
-        scenario={playbackScenario}
-        stageId={stageId}
-      />
+        </section>
+      </div>
 
       <div className="demo-lower-grid">
-        <DemoEventLog events={events} />
         <aside className="release2-links">
           <div>
             <span>Release 3A deployment</span>

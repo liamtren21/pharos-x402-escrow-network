@@ -76,3 +76,14 @@ export const jobTermsSchema = z
       });
     }
   });
+
+export const x402ChallengeSchema = z
+  .object({
+    schema: z.literal("pharos.x402.challenge.v1"),
+    chainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    resource: z.string().min(1).max(2048),
+    termsHash: bytes32Schema,
+    expiresAt: deadlineSchema,
+    nonce: bytes32Schema,
+  })
+  .strict();

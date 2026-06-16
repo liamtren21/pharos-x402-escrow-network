@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@pharos-escrow/protocol": "*",
+    "@pharos-escrow/storage": "*",
     "viem": "^2.52.2"
   }
 }

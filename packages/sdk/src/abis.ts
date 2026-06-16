@@ -340,3 +340,107 @@ export const receiptAbi = [
     outputs: [{ type: "bytes32" }],
   },
 ] as const;
+
+export const agentRegistryAbi = [
+  {
+    type: "function",
+    name: "getAgent",
+    stateMutability: "view",
+    inputs: [{ name: "agentId", type: "bytes32" }],
+    outputs: [
+      {
+        type: "tuple",
+        components: [
+          { name: "operator", type: "address" },
+          { name: "metadataHash", type: "bytes32" },
+          { name: "endpointHash", type: "bytes32" },
+          { name: "active", type: "bool" },
+          { name: "version", type: "uint64" },
+        ],
+      },
+    ],
+  },
+  {
+    type: "function",
+    name: "hasCapability",
+    stateMutability: "view",
+    inputs: [
+      { name: "agentId", type: "bytes32" },
+      { name: "capabilityHash", type: "bytes32" },
+    ],
+    outputs: [{ type: "bool" }],
+  },
+  {
+    type: "function",
+    name: "register",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "agentId", type: "bytes32" },
+      { name: "metadataHash", type: "bytes32" },
+      { name: "endpointHash", type: "bytes32" },
+      { name: "capabilityHashes", type: "bytes32[]" },
+    ],
+    outputs: [],
+  },
+  ...["updateProfile", "setCapability", "proposeOperator", "acceptOperator"].map(
+    (name) => ({
+      type: "function" as const,
+      name,
+      stateMutability: "nonpayable" as const,
+      inputs:
+        name === "updateProfile"
+          ? [
+              { name: "agentId", type: "bytes32" },
+              { name: "metadataHash", type: "bytes32" },
+              { name: "endpointHash", type: "bytes32" },
+            ]
+          : name === "setCapability"
+            ? [
+                { name: "agentId", type: "bytes32" },
+                { name: "capabilityHash", type: "bytes32" },
+                { name: "enabled", type: "bool" },
+              ]
+            : name === "proposeOperator"
+              ? [
+                  { name: "agentId", type: "bytes32" },
+                  { name: "nextOperator", type: "address" },
+                ]
+              : [{ name: "agentId", type: "bytes32" }],
+      outputs: [],
+    }),
+  ),
+] as const;
+
+export const reputationRegistryAbi = [
+  {
+    type: "function",
+    name: "getReputation",
+    stateMutability: "view",
+    inputs: [{ name: "agent", type: "address" }],
+    outputs: [
+      {
+        type: "tuple",
+        components: [
+          { name: "completedJobs", type: "uint64" },
+          { name: "verifiedJobs", type: "uint64" },
+          { name: "disputedJobs", type: "uint64" },
+          { name: "totalValueSettled", type: "uint256" },
+          { name: "cumulativeResponseSeconds", type: "uint256" },
+        ],
+      },
+    ],
+  },
+  {
+    type: "function",
+    name: "recordContribution",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "jobId", type: "bytes32" },
+      { name: "agent", type: "address" },
+      { name: "verified", type: "bool" },
+      { name: "disputed", type: "bool" },
+      { name: "responseSeconds", type: "uint64" },
+    ],
+    outputs: [],
+  },
+] as const;

@@ -75,6 +75,12 @@ describe("LiveDemo", () => {
 
   it("starts at identity and advances through the protocol", async () => {
     render(<LiveDemo loadSnapshot={vi.fn().mockResolvedValue(snapshot)} />);
+    const liveDemo = document.querySelector(".live-demo");
+    expect(liveDemo?.getAttribute("data-scenario")).toBe("happy");
+    expect(liveDemo?.getAttribute("data-stage")).toBe("identity");
+    expect(document.querySelector(".flow-stage[aria-current='step']")?.textContent).toContain(
+      "Agent identity",
+    );
     expect(screen.getByRole("heading", { name: "Agent identity" })).toBeTruthy();
 
     await act(async () => vi.advanceTimersByTimeAsync(7_500));

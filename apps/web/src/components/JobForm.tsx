@@ -6,7 +6,7 @@ export function JobForm({ terms, disabled, canCreate, canAssign, canFund, onChan
 }) {
   const amount = (field: "paymentAmount" | "clientBond" | "workerBond", value: string) =>
     onChange({ ...terms, [field]: parseUnits(value || "0", 18) });
-  return <section className="panel form-panel">
+  return <section className="panel form-panel" data-panel="job">
     <div className="panel-title"><span>Client workspace</span><b>Direct hire audit</b></div>
     <label>Walrus artifact reference<input value={terms.spec.blobId} onChange={e => onChange({ ...terms, spec: { ...terms.spec, blobId: e.target.value } })}/></label>
     <div className="form-grid">
